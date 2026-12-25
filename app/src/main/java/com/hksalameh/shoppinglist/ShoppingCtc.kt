@@ -95,7 +95,7 @@ internal fun resolveShoppingOcr(
 ): ReviewedOcr? {
     val candidates = reads.mapNotNull candidate@ { result ->
         val text = result.text
-        val item = parseShoppingText(text).singleOrNull() ?: return@candidate null
+        val item = parseSingleShoppingLine(text) ?: return@candidate null
         if (handwriting && text.count { it.isLetter() && Character.UnicodeScript.of(it.code) == Character.UnicodeScript.ARABIC } < 2) {
             return@candidate null
         }
@@ -144,7 +144,7 @@ internal fun assessOcrApproval(
         reads.any { it.text.contains('+') || it.text.contains('＋') })
         return OcrApproval(item,true)
     val parsed = reads.mapNotNull { r ->
-        parseShoppingText(r.text).singleOrNull()?.let { it to r.confidence }
+        parseSingleShoppingLine(r.text)?.let { it to r.confidence }
     }
     fun quantityMatches(a:String,b:String) = (a.isBlank()==b.isBlank()) && sameQuantity(a,b)
     fun label(i:ImportItem)=vocabulary.exactLabel(i.name)

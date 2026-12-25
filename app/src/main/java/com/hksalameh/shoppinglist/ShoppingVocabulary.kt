@@ -66,6 +66,7 @@ internal class ShoppingVocabulary(knownNames: List<String>) {
 
     private companion object {
         val aliases = mapOf(
+            "محارم عادية" to listOf("محارم","مناديل عادية"),
             "تونة" to listOf("طون", "تون", "تونا"),
             "مكرونة أشكال" to listOf("معكرونه اشكال", "معكرونة أشكال"),
             "ذرة" to listOf("دره"),

@@ -73,15 +73,22 @@ internal class PhotoOcr(private val context: Context) {
         val ink = extractBlueInk(photo)
         return try {
             val lines = detectRows(runtime, detector, ink ?: photo)
-            lines.map { row ->
+            lines.flatMap { row ->
                 val reads = listOfNotNull(
                     readRow(runtime, recognizer, dictionary, photo, row, catalog.takeIf { ink != null }),
                     ink?.let { readRow(runtime, recognizer, dictionary, it, row, catalog) }
                 )
+                val separated=resolveCompoundShoppingOcr(reads,vocabulary)
+                if(separated!=null){
+                    val preview=thumbnail(photo,row)
+                    return@flatMap separated.map{part->
+                        ScannedItem(part.item,preview,part.suggestion,part.confidence,part.needsReview)
+                    }
+                }
                 val reviewed = resolveShoppingOcr(reads, vocabulary, handwriting = ink != null)
                 val confidence=reads.maxOfOrNull{it.confidence}?:0f
                 val decision=assessOcrApproval(reads,reviewed,vocabulary)
-                ScannedItem(decision.item,thumbnail(photo,row),reviewed?.suggestion,confidence,decision.needsReview)
+                listOf(ScannedItem(decision.item,thumbnail(photo,row),reviewed?.suggestion,confidence,decision.needsReview))
             }
         } finally {
             ink?.recycle()

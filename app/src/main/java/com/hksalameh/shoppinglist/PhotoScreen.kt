@@ -281,12 +281,12 @@ internal fun PhotoScreen(
                         OutlinedTextField(
                             value = quickText,
                             onValueChange = { quickText = it },
-                            label = { Text("اكتب كل مادة في سطر") },
+                            label = { Text("اكتب أصنافك؛ افصلها بعلامة + أو واو") },
                             placeholder = { Text("حليب ٢ لتر\nتونة\nرز بسمتي ١ كيلو") },
                             minLines = 4,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        val parsed = parseShoppingText(quickText)
+                        val parsed = parseShoppingText(quickText, ShoppingVocabulary(shopping.items.map{it.name}))
                         Button(
                             onClick = {
                                 val count = shopping.selectImported(parsed)

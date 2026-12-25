@@ -38,10 +38,14 @@ internal fun itemKey(name: String): String = Normalizer.normalize(name, Normaliz
     .trim()
     .lowercase(Locale.ROOT)
 
-internal fun parseShoppingText(text: String): List<ImportItem> =
-    text.lineSequence().mapNotNull(::parseLine).toList()
+internal fun parseShoppingText(text: String, vocabulary: ShoppingVocabulary = ShoppingVocabulary(emptyList())): List<ImportItem> =
+    text.lineSequence().flatMap { line ->
+        val compound = splitShoppingComponents(line, vocabulary)
+        if (compound != null) compound.map { it.item }.asSequence()
+        else listOfNotNull(parseSingleShoppingLine(line)).asSequence()
+    }.toList()
 
-private fun parseLine(raw: String): ImportItem? {
+internal fun parseSingleShoppingLine(raw: String): ImportItem? {
     val line = Normalizer.normalize(raw, Normalizer.Form.NFC)
         .replace(formatting, "")
         .replace('ی', 'ي')

@@ -90,7 +90,7 @@ internal class PhotoImportViewModel(application: Application) : AndroidViewModel
                         String(buffer, 0, count).removePrefix("\uFEFF")
                     }
                 }
-                val rows = parseShoppingText(text)
+                val rows = parseShoppingText(text, ShoppingVocabulary(knownNames()))
                 for (item in rows) draft.add(ImportDraftRow(nextRowId++,item,approved=true))
                 if (rows.isEmpty()) message = "الملف لا يحتوي على مواد قابلة للاستيراد."
             } catch (error: CancellationException) {
@@ -123,7 +123,23 @@ internal class PhotoImportViewModel(application: Application) : AndroidViewModel
         }
     }
 
-    fun confirm(id:Int,value:Boolean){val ix=draft.indexOfFirst{it.id==id};if(ix>=0&&draft[ix].item.name.isNotBlank())draft[ix]=draft[ix].copy(approved=value)}
+    fun confirm(id:Int,value:Boolean){
+        val ix=draft.indexOfFirst{it.id==id}
+        if(ix<0||draft[ix].item.name.isBlank())return
+        val row=draft[ix]
+        if(value){
+            val parts=splitShoppingComponents(row.item.name,ShoppingVocabulary(knownNames()))
+            if(parts!=null){
+                draft.removeAt(ix)
+                draft.addAll(ix,parts.map{p->ImportDraftRow(nextRowId++,p.item,row.image,p.suggestion,row.confidence,
+                    p.ambiguous || row.item.quantity.isNotBlank(),
+                    !p.ambiguous && row.item.quantity.isBlank())})
+                message="تم فصل الأصناف. راجع الكميات غير المحددة إن وجدت."
+                return
+            }
+        }
+        draft[ix]=row.copy(approved=value)
+    }
 
     fun addRow() {
         draft.add(ImportDraftRow(nextRowId++, ImportItem("")))
