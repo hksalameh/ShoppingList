@@ -9,7 +9,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import java.io.File
 
-internal data class ReceiptReviewRow(val id:Int,val name:String,val raw:String,val confidence:Float?,val image:Bitmap?,val productId:String?,val price:String,val category:String,val approved:Boolean=false,val uncertain:Boolean=true)
+internal data class ReceiptReviewRow(val id:Int,val name:String,val raw:String,val confidence:Float?,val image:Bitmap?,val productId:String?,val price:String,val category:String,val approved:Boolean=false,val uncertain:Boolean=true,val quantity:String="")
 internal class ReceiptReviewViewModel(app:Application):AndroidViewModel(app){
  val rows=mutableStateListOf<ReceiptReviewRow>()
  var busy by mutableStateOf(false);private set
