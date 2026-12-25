@@ -1,65 +1,15 @@
 package com.hksalameh.shoppinglist
-
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF2E6B50),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFB3F1D0),
-    onPrimaryContainer = Color(0xFF0B3A29),
-    secondary = Color(0xFF5B614C),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE0E7CD),
-    onSecondaryContainer = Color(0xFF1B1F12),
-    tertiary = Color(0xFF7A5735),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFDCC1),
-    onTertiaryContainer = Color(0xFF2D1602),
-    background = Color(0xFFF8FAF5),
-    onBackground = Color(0xFF191C19),
-    surface = Color(0xFFF8FAF5),
-    onSurface = Color(0xFF191C19),
-    surfaceVariant = Color(0xFFDFE4DD),
-    onSurfaceVariant = Color(0xFF434843),
-    outline = Color(0xFF737973),
-    outlineVariant = Color(0xFFC3C9C2)
-)
-
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF97D5B5),
-    onPrimary = Color(0xFF003825),
-    primaryContainer = Color(0xFF0F5138),
-    onPrimaryContainer = Color(0xFFB3F1D0),
-    secondary = Color(0xFFC4CBAF),
-    onSecondary = Color(0xFF2E3324),
-    secondaryContainer = Color(0xFF444A39),
-    onSecondaryContainer = Color(0xFFE0E7CD),
-    tertiary = Color(0xFFEDBE91),
-    onTertiary = Color(0xFF462A11),
-    tertiaryContainer = Color(0xFF60401F),
-    onTertiaryContainer = Color(0xFFFFDCC1),
-    background = Color(0xFF101412),
-    onBackground = Color(0xFFE0E4DF),
-    surface = Color(0xFF101412),
-    onSurface = Color(0xFFE0E4DF),
-    surfaceVariant = Color(0xFF434843),
-    onSurfaceVariant = Color(0xFFC3C9C2),
-    outline = Color(0xFF8D938D),
-    outlineVariant = Color(0xFF434843)
-)
-
-@Composable
-fun ShoppingListTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit
-) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content
-    )
-}
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+private val Light=lightColorScheme(primary=Color(0xFF004541),onPrimary=Color.White,primaryContainer=Color(0xFF115E59),onPrimaryContainer=Color.White,secondary=Color(0xFF904D00),onSecondary=Color.White,secondaryContainer=Color(0xFFFFDCC0),onSecondaryContainer=Color(0xFF582D00),tertiary=Color(0xFF006D30),onTertiary=Color.White,background=Color(0xFFF6FAF6),onBackground=Color(0xFF181D1A),surface=Color.White,onSurface=Color(0xFF181D1A),surfaceVariant=Color(0xFFEBEFEB),onSurfaceVariant=Color(0xFF414946),outline=Color(0xFF74817E),outlineVariant=Color(0xFFBEC9C7),error=Color(0xFFAC3400))
+private val Dark=darkColorScheme(primary=Color(0xFF8FD3CC),onPrimary=Color(0xFF003733),primaryContainer=Color(0xFF115E59),onPrimaryContainer=Color(0xFFD0F1EC),secondary=Color(0xFFFFB77D),onSecondary=Color(0xFF542900),secondaryContainer=Color(0xFF633600),onSecondaryContainer=Color(0xFFFFDBBC),background=Color(0xFF101412),onBackground=Color(0xFFDFE4E0),surface=Color(0xFF1C211E),onSurface=Color(0xFFDFE4E0),surfaceVariant=Color(0xFF2C3430),onSurfaceVariant=Color(0xFFBEC9C7),outline=Color(0xFF88948F),outlineVariant=Color(0xFF3F4947))
+private val Arabic=FontFamily(Font(R.font.plex_regular),Font(R.font.plex_semibold,FontWeight.SemiBold),Font(R.font.plex_bold,FontWeight.Bold))
+private val default=Typography()
+private val type=Typography(headlineLarge=default.headlineLarge.copy(fontFamily=Arabic),headlineMedium=default.headlineMedium.copy(fontFamily=Arabic),headlineSmall=default.headlineSmall.copy(fontFamily=Arabic,fontSize=24.sp),titleLarge=default.titleLarge.copy(fontFamily=Arabic,fontSize=20.sp),titleMedium=default.titleMedium.copy(fontFamily=Arabic),titleSmall=default.titleSmall.copy(fontFamily=Arabic),bodyLarge=default.bodyLarge.copy(fontFamily=Arabic,fontSize=16.sp),bodyMedium=default.bodyMedium.copy(fontFamily=Arabic,fontSize=14.sp),bodySmall=default.bodySmall.copy(fontFamily=Arabic),labelLarge=default.labelLarge.copy(fontFamily=Arabic),labelMedium=default.labelMedium.copy(fontFamily=Arabic),labelSmall=default.labelSmall.copy(fontFamily=Arabic))
+@Composable fun ShoppingListTheme(darkTheme:Boolean=isSystemInDarkTheme(),content:@Composable ()->Unit){MaterialTheme(colorScheme=if(darkTheme)Dark else Light,typography=type,content=content)}
