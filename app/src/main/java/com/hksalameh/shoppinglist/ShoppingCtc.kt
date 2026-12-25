@@ -162,16 +162,34 @@ internal fun assessOcrApproval(
         matching.any{it.second>=.78f} || matching.count{it.second>=.57f}>=2
     else matching.count{it.second>=.90f}>=2 && item.name.count{it.isLetter()}>=4
     if(direct)return OcrApproval(item,false)
-    // The catalogue decoder may recover actual characters obscured by lines.
-    // Require agreement from both image passes, a wide margin over alternatives,
-    // corroborating raw text and no quantities that could have been discarded.
+    // The catalogue decoder compares probabilities for every glyph, including
+    // second-choice characters. On handwriting, greedy text may have several
+    // substitutions despite a convincing full-word catalogue match. Compare
+    // loss per character and margin versus the next label on both image passes.
     if(canonical!=null&&item.quantity.isBlank()&&parsed.none{it.first.quantity.isNotBlank()}){
-        val strong=reads.mapNotNull{it.catalogMatch}.filter{
-            vocabulary.exactLabel(it.name)==canonical&&it.loss<=5.5f&&it.margin>=4.0f
+        val consensus=reads.mapNotNull{it.catalogMatch}.filter{
+            vocabulary.exactLabel(it.name)==canonical && it.loss.isFinite()
+        }.sortedBy{it.loss}
+        if(consensus.size>=2){
+            val best=consensus[0];val supporting=consensus[1]
+            val letters=canonical.count{it.isLetter()}.coerceAtLeast(1)
+            val leadingLoss=best.loss/letters;val supportingLoss=supporting.loss/letters
+            val separated=best.margin>=maxOf(5f,best.loss*.7f) &&
+                supporting.margin>=maxOf(5f,supporting.loss*.7f)
+            val rawNear=parsed.count{(i,c)->c>=.60f&&
+                (label(i)==canonical||vocabulary.suggest(i.name)==canonical)}
+            val phraseWords=itemKey(canonical).split(' ').filter{it.length>=4}
+            val partial=phraseWords.any{w->parsed.any{(i,c)->c>=.60f&&itemKey(i.name).split(' ').contains(w)}}
+            // Two very strong readings are sufficient even when greedy text is
+            // corrupted. Otherwise require corroboration of the name or phrase.
+            val decisive=leadingLoss<=.65f&&supportingLoss<=1.20f&&
+                (best.margin>=8f||supporting.margin>=8f)
+            val supported=(rawNear>=1||partial||minOf(best.margin,supporting.margin)>=12f)&&
+                leadingLoss<=.95f&&supportingLoss<=1.45f
+            val veryCloseTwice=rawNear>=2&&leadingLoss<=1.25f&&supportingLoss<=1.5f&&
+                minOf(best.margin,supporting.margin)>=8f
+            if(separated&&(decisive||supported||veryCloseTwice))return OcrApproval(item,false)
         }
-        val corroborated=parsed.any{(i,c)->c>=.50f&&
-            (label(i)==canonical||vocabulary.suggest(i.name)==canonical)}
-        if(strong.size>=2&&corroborated)return OcrApproval(item,false)
     }
     return OcrApproval(item,true)
 }
