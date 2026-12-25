@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -84,9 +85,9 @@ internal fun PhotoScreen(
     val cartItems = shopping.items.filter { it.selected }
         .sortedByDescending { it.purchased }
         .associateBy { itemKey(it.name) }
-    val proposedRows = photo.rows.map { it.item }
+    val proposedRows = photo.rows.filter{it.approved}.map { it.item }
     val approvable = uniqueImportItems(proposedRows).filter { cartItems[itemKey(it.name)]?.purchased != true }
-    val duplicateCounts = proposedRows.groupingBy { itemKey(it.name) }.eachCount()
+    val duplicateCounts = photo.rows.map{it.item}.groupingBy { itemKey(it.name) }.eachCount()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -162,13 +163,14 @@ internal fun PhotoScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("مراجعة المواد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("مراجعة القراءة • "+photo.rows.count{!it.approved}+" تحتاج تأكيد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     TextButton(onClick = photo::clear, enabled = !photo.busy) { Text("إلغاء المراجعة") }
                 }
             }
             items(photo.rows, key = { it.id }) { row ->
                 val key = itemKey(row.item.name)
                 val cartItem = cartItems[key]
+                val savedProduct=shopping.items.firstOrNull{itemKey(it.name)==key}
                 val note = when {
                     key.isBlank() -> null
                     cartItem?.purchased == true -> "تم شراؤها، وستبقى في السلة مرة واحدة."
@@ -178,6 +180,8 @@ internal fun PhotoScreen(
                 }
                 ElevatedCard(shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if(row.needsReview&&!row.approved)Text("شو المكتوب هون؟ اختر الاقتراح أو صحّح الاسم والكمية قبل التأكيد.",fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.error)
+                        row.confidence?.let{Text("ثقة القراءة: "+(it.coerceIn(0f,1f)*100).toInt()+"٪",style=MaterialTheme.typography.labelSmall)}
                         row.image?.let { image ->
                             Surface(color = Color.White, shape = RoundedCornerShape(8.dp)) {
                                 Image(
@@ -210,7 +214,7 @@ internal fun PhotoScreen(
                         var categoriesOpen by remember { mutableStateOf(false) }
                         Box {
                             TextButton(onClick = { categoriesOpen = true }) {
-                                Text("التصنيف: ${row.item.effectiveCategory}")
+                                Text("القسم: ${row.item.category?:savedProduct?.category?:row.item.effectiveCategory}")
                             }
                             DropdownMenu(expanded = categoriesOpen, onDismissRequest = { categoriesOpen = false }) {
                                 DropdownMenuItem(text = { Text("تلقائي") }, onClick = {
@@ -226,10 +230,12 @@ internal fun PhotoScreen(
                             }
                         }
                         row.suggestion?.let { suggestion ->
-                            TextButton(onClick = { photo.edit(row.id, row.item.copy(name = suggestion)) }) {
+                            TextButton(onClick = { photo.edit(row.id, row.item.copy(name = suggestion));photo.confirm(row.id,true) }) {
                                 Text("اقتراح: $suggestion")
                             }
                         }
+                        savedProduct?.lastPrice?.let{Text("آخر سعر محفوظ: "+money(it),style=MaterialTheme.typography.bodySmall)}
+                        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(row.approved,{photo.confirm(row.id,it)},enabled=row.item.name.isNotBlank());Text(if(row.approved)"تم التأكيد" else "أكد هذا الصنف")}
                         note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
@@ -241,7 +247,8 @@ internal fun PhotoScreen(
                 Button(
                     onClick = {
                         shopping.selectImported(approvable)
-                        photo.clear()
+                        // Keep unresolved rows in the review until explicitly resolved or discarded.
+                        photo.rows.filter{it.approved}.map{it.id}.forEach{photo.remove(it)}
                         onOpenCart()
                     },
                     enabled = approvable.isNotEmpty() && !photo.busy,

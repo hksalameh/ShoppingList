@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class ImportDraftRow(
-    val id: Int, val item: ImportItem, val image: Bitmap? = null, val suggestion: String? = null
+    val id: Int, val item: ImportItem, val image: Bitmap? = null, val suggestion: String? = null,val confidence:Float?=null,val needsReview:Boolean=false,val approved:Boolean=false
 )
 
 internal class PhotoImportViewModel(application: Application) : AndroidViewModel(application) {
@@ -55,7 +55,7 @@ internal class PhotoImportViewModel(application: Application) : AndroidViewModel
                 val vocabulary = knownNames()
                 val result = withContext(Dispatchers.IO) { ocr.recognize(uris, vocabulary) }
                 for (scan in result.items) {
-                    draft.add(ImportDraftRow(nextRowId++, scan.item, scan.image, scan.suggestion))
+                    draft.add(ImportDraftRow(nextRowId++,scan.item,scan.image,scan.suggestion,scan.confidence,scan.needsReview,!scan.needsReview&&scan.item.name.isNotBlank()))
                 }
                 message = when {
                     result.items.isEmpty() -> "تعذّرت قراءة المواد. جرّب صورة أوضح أو استخدم الإدخال السريع."
@@ -91,7 +91,7 @@ internal class PhotoImportViewModel(application: Application) : AndroidViewModel
                     }
                 }
                 val rows = parseShoppingText(text)
-                for (item in rows) draft.add(ImportDraftRow(nextRowId++, item))
+                for (item in rows) draft.add(ImportDraftRow(nextRowId++,item,approved=true))
                 if (rows.isEmpty()) message = "الملف لا يحتوي على مواد قابلة للاستيراد."
             } catch (error: CancellationException) {
                 throw error
@@ -117,11 +117,13 @@ internal class PhotoImportViewModel(application: Application) : AndroidViewModel
         val index = draft.indexOfFirst { it.id == id }
         if (index >= 0) {
             val previous = draft[index]
-            draft[index] = previous.copy(item = item, suggestion = previous.suggestion.takeIf {
+            draft[index] = previous.copy(item = item,approved=false,suggestion = previous.suggestion.takeIf {
                 previous.item.name == item.name
             })
         }
     }
+
+    fun confirm(id:Int,value:Boolean){val ix=draft.indexOfFirst{it.id==id};if(ix>=0&&draft[ix].item.name.isNotBlank())draft[ix]=draft[ix].copy(approved=value)}
 
     fun addRow() {
         draft.add(ImportDraftRow(nextRowId++, ImportItem("")))

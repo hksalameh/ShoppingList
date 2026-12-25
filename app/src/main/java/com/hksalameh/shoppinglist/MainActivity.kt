@@ -17,13 +17,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val viewModel = ViewModelProvider(this)[ShoppingViewModel::class.java]
+        val receipt = ViewModelProvider(this)[ReceiptReviewViewModel::class.java]
         photoImport.knownNames = { viewModel.items.map { it.name } }
         if (savedInstanceState == null) handleSharedImage(intent)
 
         setContent {
             ShoppingListTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    ShoppingApp(viewModel, photoImport)
+                    ShoppingApp(viewModel, photoImport, receipt)
                 }
             }
         }

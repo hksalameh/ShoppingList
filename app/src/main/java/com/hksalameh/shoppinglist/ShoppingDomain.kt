@@ -1,0 +1,41 @@
+package com.hksalameh.shoppinglist
+
+import java.math.BigDecimal
+import java.util.Locale
+
+fun parseFils(raw:String):Long? {
+    val s=raw.trim().map{c->when(c){in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar();in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar();'٫',','->'.';else->c}}.joinToString("")
+    if(!s.matches(Regex("""\d+(?:\.\d{1,3})?""")))return null
+    return runCatching{BigDecimal(s).movePointRight(3).longValueExact().takeIf{it in 0L..1_000_000_000L}}.getOrNull()
+}
+fun money(value:Long?):String=value?.let{BigDecimal.valueOf(it,3).toPlainString()+" د.أ"}?:"غير محدد"
+fun priceInput(value:Long?):String=value?.let{BigDecimal.valueOf(it,3).toPlainString()}.orEmpty()
+internal fun sameQuantity(a:String,b:String):Boolean {
+    fun key(s:String)=s.trim().ifBlank{"1"}.map{c->if(c in '٠'..'٩')('0'.code+c.code-'٠'.code).toChar()else c}.joinToString("").replace(Regex("\\s+")," ").lowercase(Locale.ROOT)
+    return key(a)==key(b)
+}
+data class ShoppingItem(
+ val id:String,val name:String,val category:String,val selected:Boolean=false,val purchased:Boolean=false,val quantity:String="",
+ val expectedPrice:Long?=null,val actualPrice:Long?=null,val lastPrice:Long?=null,val lastQuantity:String="",val lastPurchasedAt:Long=0,
+ val categoryManual:Boolean=false
+)
+data class TripItem(val productId:String,val name:String,val category:String,val quantity:String,val purchased:Boolean,val expectedPrice:Long?,val actualPrice:Long?)
+data class ShoppingTrip(val id:String,val timestamp:Long,val items:List<TripItem>,val receiptTotal:Long?=null){
+ val paidKnown:Long get()=items.filter{it.purchased}.sumOf{it.actualPrice?:it.expectedPrice?:0}
+ val confirmedActual:Long get()=items.filter{it.purchased}.sumOf{it.actualPrice?:0}
+}
+internal data class ReceiptCandidate(val name:String,val price:Long?,val raw:String,val confidence:Float,val total:Boolean=false,val uncertain:Boolean=true)
+internal fun receiptCandidate(raw:String,confidence:Float):ReceiptCandidate?{
+ val norm=raw.trim().map{c->when(c){in '٠'..'٩'->('0'.code+c.code-'٠'.code).toChar();in '۰'..'۹'->('0'.code+c.code-'۰'.code).toChar();'٫'->'.';else->c}}.joinToString("")
+ if(norm.isBlank())return null
+ val tokens=Regex("""(?<!\d)\d+[.,]\d{1,3}(?!\d)""").findAll(norm).toList()
+ val key=itemKey(norm)
+ val total=Regex("""(?:^|\s)(الاجمالي|المجموع|اجمالي|الصافي|المبلغ النهائي|grand total|total)(?:\s|$)""",RegexOption.IGNORE_CASE).containsMatchIn(key)&&!key.contains("subtotal")&&!key.contains("الفرعي")
+ // A receipt line must have a decimal price; integers may instead be quantities or barcodes.
+ // Multiple decimals are reviewed explicitly (unit price versus line total).
+ val last=tokens.lastOrNull()
+ val price=last?.let{parseFils(it.value)}
+ val name=norm.replace(Regex("""(?<!\d)\d+[.,]\d{1,3}(?!\d)""")," ").replace(Regex("""\b\d{6,}\b""")," ").replace(Regex("""\s+""")," ").trim(' ','-','|',':')
+ return ReceiptCandidate(name,price,raw,confidence.coerceIn(0f,1f),total,price==null||tokens.size!=1||confidence<.85f)
+}
+internal data class ApprovedReceiptLine(val productId:String?,val name:String,val category:String,val amount:Long,val quantity:String="")

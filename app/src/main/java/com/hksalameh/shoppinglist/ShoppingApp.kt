@@ -1,806 +1,151 @@
 package com.hksalameh.shoppinglist
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Kitchen
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.LocalGroceryStore
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-enum class AppPage { LIST, CART, PHOTO }
-enum class CartFilter { REMAINING, ALL, PURCHASED }
-
+@Composable internal fun ShoppingPanel(content:@Composable ColumnScope.()->Unit){
+ Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surface, border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),modifier=Modifier.fillMaxWidth()){
+  Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp),content=content)
+ }
+}
+@Composable internal fun StatusBadge(label:String,good:Boolean){
+ Surface(color=if(good)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,shape=RoundedCornerShape(30.dp)){
+ Text(label,Modifier.padding(horizontal=10.dp,vertical=4.dp),style=MaterialTheme.typography.labelMedium,color=if(good)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer)
+ }
+}
+@Composable internal fun CategoryChooser(category:String,onChange:(String)->Unit){
+ var show by remember{mutableStateOf(false)}
+ Box{OutlinedButton(onClick={show=true},modifier=Modifier.fillMaxWidth()){Text(category.ifBlank{"اختر القسم"},Modifier.weight(1f));Icon(Icons.Default.ExpandMore,null)}
+ DropdownMenu(show,{show=false}){(ShoppingCategories.options+category).filter{it.isNotBlank()}.distinct().forEach{c->DropdownMenuItem(text={Text(c)},onClick={onChange(c);show=false})}}}
+}
+private fun aisleIcon(c:String):ImageVector=when(c){
+ ShoppingCategories.FRESH->Icons.Default.LocalFlorist
+ ShoppingCategories.DAIRY->Icons.Default.Kitchen
+ ShoppingCategories.MEAT->Icons.Default.AcUnit
+ ShoppingCategories.CANNED->Icons.Default.Inventory2
+ ShoppingCategories.SPICES->Icons.Default.Restaurant
+ ShoppingCategories.CLEANING->Icons.Default.CleaningServices
+ else->Icons.Default.LocalGroceryStore
+}
+private fun dateLabel(t:Long)=SimpleDateFormat("dd MMM yyyy • HH:mm",Locale.forLanguageTag("ar-JO")).format(Date(t))
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun ShoppingApp(viewModel: ShoppingViewModel, photoImport: PhotoImportViewModel) {
-    var page by rememberSaveable { mutableStateOf(AppPage.LIST) }
-    var lastShare by rememberSaveable { mutableStateOf(0) }
-    LaunchedEffect(photoImport.shareRequest) {
-        if (photoImport.shareRequest > lastShare) page = AppPage.PHOTO
-        lastShare = photoImport.shareRequest
-    }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "مشترياتي",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                actions = {
-                    if (viewModel.selectedCount > 0) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp)
-                        ) {
-                            Text(
-                                text = viewModel.selectedCount.toString(),
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(
-                    selected = page == AppPage.LIST,
-                    onClick = { page = AppPage.LIST },
-                    icon = { Icon(Icons.Default.List, contentDescription = null) },
-                    label = { Text("القائمة") }
-                )
-                NavigationBarItem(
-                    selected = page == AppPage.CART,
-                    onClick = { page = AppPage.CART },
-                    icon = { Icon(Icons.Default.ShoppingCart, contentDescription = null) },
-                    label = {
-                        Text(
-                            if (viewModel.selectedCount > 0) "السلة (${viewModel.selectedCount})"
-                            else "السلة"
-                        )
-                    }
-                )
-                NavigationBarItem(
-                    selected = page == AppPage.PHOTO,
-                    onClick = { page = AppPage.PHOTO },
-                    icon = { Icon(Icons.Default.PhotoCamera, contentDescription = null) },
-                    label = { Text("صورة") }
-                )
-            }
-        }
-    ) { padding ->
-        when (page) {
-            AppPage.LIST -> MasterListScreen(viewModel, Modifier.padding(padding))
-            AppPage.CART -> CartScreen(viewModel, Modifier.padding(padding))
-            AppPage.PHOTO -> PhotoScreen(
-                viewModel, photoImport, Modifier.padding(padding),
-                onOpenCart = { page = AppPage.CART }
-            )
-        }
-    }
+@Composable internal fun ShoppingApp(vm:ShoppingViewModel,photo:PhotoImportViewModel,receipt:ReceiptReviewViewModel){
+ var screen by rememberSaveable{mutableStateOf("home")}
+ var aisle by rememberSaveable{mutableStateOf("")}
+ var editId by rememberSaveable{mutableStateOf<String?>(null)}
+ var add by rememberSaveable{mutableStateOf(false)}
+ var activeTrip by rememberSaveable{mutableStateOf<String?>(null)}
+ var finish by remember{mutableStateOf(false)}
+ val ctx=LocalContext.current
+ var message by remember{mutableStateOf("")}
+ var restore by remember{mutableStateOf<String?>(null)}
+ val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){u->if(u!=null)message=runCatching{ctx.contentResolver.openOutputStream(u)!!.use{it.write(vm.exportData().toByteArray())};"تم حفظ النسخة"}.getOrDefault("تعذر حفظ النسخة")}
+ val open=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null)runCatching{ctx.contentResolver.openInputStream(u)!!.bufferedReader().use{it.readText()}}.onSuccess{restore=it}.onFailure{message="تعذر قراءة الملف"}}
+ val tabs=listOf(Triple("home","اليوم",Icons.Default.Home),Triple("market","تسوّق",Icons.Default.ShoppingCart),Triple("catalog","الأصناف",Icons.Default.Inventory2),Triple("history","السجل",Icons.Default.History))
+ val main=screen in tabs.map{it.first}
+ val goBack={screen=if(screen in listOf("photo","receipt"))"market" else if(screen=="trip")"history" else "home"}
+ BackHandler(!main||screen!="home",onBack=goBack)
+ LaunchedEffect(photo.shareRequest){if(photo.shareRequest>0)screen="photo"}
+ Scaffold(topBar={TopAppBar(title={Column{Text(when(screen){"home"->"مشترياتي";"market"->"تسوّق حسب القسم";"catalog"->"دليل المنتجات";"history"->"الرحلات السابقة";"photo"->"القائمة الورقية";"receipt"->"مراجعة الفاتورة";"trip"->"تفاصيل الجولة";else->"النسخ الاحتياطي"},fontWeight=FontWeight.Bold);if(screen=="home")Text("تسوّق بترتيب وراحة",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}},navigationIcon={if(!main)IconButton(onClick=goBack){Icon(Icons.Default.ArrowBack,"رجوع")}},actions={if(main)IconButton(onClick={screen="backup"}){Icon(Icons.Default.Settings,"النسخ الاحتياطي")}},colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background))},
+ bottomBar={if(main)NavigationBar(containerColor=MaterialTheme.colorScheme.surface){tabs.forEach{(id,label,icon)->NavigationBarItem(screen==id,{screen=id},icon={Icon(icon,null)},label={Text(label)})}}}){
+  padding->Box(Modifier.fillMaxSize().padding(padding)){
+   when(screen){
+    "home"->HomeScreen(vm,{screen="market"},{screen="photo"},{screen="receipt"},{screen="catalog"},{activeTrip=it.id;screen="trip"})
+    "market"->MarketScreen(vm,aisle,{aisle=it},{editId=it.id},{screen="catalog"},{screen="receipt"},{finish=true})
+    "catalog"->CatalogScreen(vm,{add=true},{editId=it.id})
+    "history"->HistoryScreen(vm){activeTrip=it.id;screen="trip"}
+    "trip"->vm.history.firstOrNull{it.id==activeTrip}?.let{trip->TripDetail(trip){ids->vm.replay(trip,ids);aisle="";screen="market"}}
+    "photo"->PhotoScreen(vm,photo,onOpenCart={aisle="";screen="market"})
+    "receipt"->ReceiptScreen(vm,receipt,onDone={screen="market"})
+    "backup"->Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){ShoppingPanel{Text("بياناتك محفوظة على جهازك",style=MaterialTheme.typography.titleLarge);Text("احفظ نسخة في ملفات الهاتف أو Google Drive بالنقر على حفظ، واسترجعها عند الحاجة.");Button(onClick={save.launch("mushtariyati-backup.json")},modifier=Modifier.fillMaxWidth()){Text("حفظ نسخة")};OutlinedButton(onClick={open.launch(arrayOf("application/json","application/octet-stream","text/*"))},modifier=Modifier.fillMaxWidth()){Text("استرجاع نسخة")}};if(message.isNotBlank())Text(message)}
+   }
+   vm.loadError?.let{Surface(color=MaterialTheme.colorScheme.errorContainer,modifier=Modifier.align(Alignment.TopCenter)){Text(it,Modifier.padding(12.dp),color=MaterialTheme.colorScheme.onErrorContainer)}}
+  }
+ }
+ val product=vm.items.firstOrNull{it.id==editId}
+ if(add||product!=null)ProductEditor(product,{add=false;editId=null},{name,category,quantity,expected,actual->
+  if(product==null){vm.addItem(name,category);vm.items.firstOrNull{itemKey(it.name)==itemKey(name)}?.let{vm.selectItem(it.id);vm.editCart(it.id,name,category,quantity,expected,actual)}}
+  else vm.editCart(product.id,name,category,quantity,expected,actual)
+  add=false;editId=null
+ },if(product!=null){{vm.deleteItem(product.id);editId=null}}else null)
+ if(finish)AlertDialog(onDismissRequest={finish=false},title={Text("إنهاء الجولة")},text={Text("تُحفظ المشتريات والأسعار في السجل. الأصناف التي لم تشترها تبقى للجولة القادمة.")},confirmButton={Button(onClick={if(vm.finishShopping(true))screen="history";finish=false}){Text("حفظ الجولة")}},dismissButton={TextButton(onClick={finish=false}){Text("إلغاء")}})
+ restore?.let{raw->AlertDialog(onDismissRequest={restore=null},title={Text("استرجاع النسخة")},text={Text("سيتم استبدال القائمة والسجل الحاليين بالنسخة المختارة.")},confirmButton={Button(onClick={message=if(vm.importData(raw))"تم الاسترجاع" else "النسخة غير صالحة، لم تتغير البيانات";restore=null}){Text("استرجاع")}},dismissButton={TextButton(onClick={restore=null}){Text("إلغاء")}})}
 }
-
-@Composable
-private fun MasterListScreen(viewModel: ShoppingViewModel, modifier: Modifier = Modifier) {
-    var search by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("الكل") }
-    var editing by remember { mutableStateOf<ShoppingItem?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<ShoppingItem?>(null) }
-    var clearing by rememberSaveable { mutableStateOf(false) }
-
-    val categories = listOf("الكل") + viewModel.items.map { it.category }.distinct()
-    val visible = viewModel.items.filter {
-        !it.selected &&
-            (category == "الكل" || it.category == category) &&
-            (search.isBlank() || it.name.contains(search, ignoreCase = true))
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                placeholder = { Text("ابحث عن مادة…") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (viewModel.items.isNotEmpty()) {
-                        IconButton(onClick = { clearing = true }) {
-                            Icon(Icons.Default.Delete, contentDescription = "حذف جميع المواد")
-                        }
-                    }
-                },
-                shape = RoundedCornerShape(14.dp),
-                singleLine = true
-            )
-
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(categories) { itemCategory ->
-                    FilterChip(
-                        selected = category == itemCategory,
-                        onClick = { category = itemCategory },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = categoryIcon(itemCategory),
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = { Text(itemCategory) }
-                    )
-                }
-            }
-
-            if (visible.isEmpty()) {
-                EmptyState(
-                    icon = Icons.Default.Search,
-                    title = if (viewModel.items.isEmpty()) "القائمة فارغة" else "لا توجد نتائج",
-                    subtitle = if (viewModel.items.isEmpty()) "أضف مادة أو استورد قائمة من تبويب «صورة»."
-                    else "جرّب كلمة أخرى أو أضف المادة بنفسك.",
-                    modifier = Modifier.weight(1f)
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 76.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    val grouped = visible.groupBy { it.category }
-                    grouped.forEach { (groupName, groupItems) ->
-                        item(key = "header-$groupName") {
-                            CategoryHeader(groupName, groupItems.count { it.selected })
-                        }
-                        items(groupItems, key = { it.id }) { item ->
-                            MasterItemCard(
-                                item = item,
-                                onToggle = { viewModel.toggleSelected(item.id) },
-                                onEdit = { editing = item },
-                                onDelete = { deleting = item }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        FloatingActionButton(
-            onClick = { adding = true },
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(12.dp)
-        ) {
-            Icon(Icons.Default.Add, contentDescription = "إضافة مادة")
-        }
-    }
-
-    if (adding) {
-        ItemEditorDialog(
-            title = "إضافة مادة جديدة",
-            initialName = "",
-            initialCategory = if (category == "الكل") "" else category,
-            onDismiss = { adding = false },
-            onSave = { name, itemCategory ->
-                viewModel.addItem(name, itemCategory)
-                adding = false
-            }
-        )
-    }
-
-    editing?.let { item ->
-        ItemEditorDialog(
-            title = "تعديل المادة",
-            initialName = item.name,
-            initialCategory = item.category,
-            onDismiss = { editing = null },
-            onSave = { name, itemCategory ->
-                viewModel.editItem(item.id, name, itemCategory)
-                editing = null
-            }
-        )
-    }
-
-    if (clearing) {
-        AlertDialog(
-            onDismissRequest = { clearing = false },
-            icon = { Icon(Icons.Default.Delete, contentDescription = null) },
-            title = { Text("حذف جميع المواد؟") },
-            text = { Text("سيتم حذف ${viewModel.items.size} مادة من القائمة والسلة نهائيًا.") },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.clearAllItems()
-                    search = ""
-                    category = "الكل"
-                    clearing = false
-                }) { Text("حذف الكل") }
-            },
-            dismissButton = {
-                TextButton(onClick = { clearing = false }) { Text("إلغاء") }
-            }
-        )
-    }
-
-    deleting?.let { item ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            icon = { Icon(Icons.Default.Delete, contentDescription = null) },
-            title = { Text("حذف المادة؟") },
-            text = { Text("سيتم حذف «${item.name}» من القائمة الأساسية.") },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.deleteItem(item.id)
-                    deleting = null
-                }) { Text("حذف") }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleting = null }) { Text("إلغاء") }
-            }
-        )
-    }
+@Composable private fun HomeScreen(vm:ShoppingViewModel,market:()->Unit,photo:()->Unit,receipt:()->Unit,catalog:()->Unit,trip:(ShoppingTrip)->Unit){
+ LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),contentPadding=PaddingValues(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+ item{Surface(color=Color(0xFF115E59),shape=RoundedCornerShape(28.dp)){Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+  Row(verticalAlignment=Alignment.CenterVertically){Text("جولة التسوّق اليوم",Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,color=Color.White,fontWeight=FontWeight.Bold);Surface(color=Color(0xFF327872),shape=RoundedCornerShape(12.dp)){Text("${vm.purchasedCount}/${vm.selectedCount}",Modifier.padding(8.dp),color=Color.White)}}
+  Text("باقي ${vm.remainingCount} أصناف",color=Color(0xFFD2ECE7));LinearProgressIndicator(progress={if(vm.selectedCount==0)0f else vm.purchasedCount.toFloat()/vm.selectedCount},modifier=Modifier.fillMaxWidth().height(6.dp),color=Color(0xFFFE932C),trackColor=Color(0xFF327872))
+  Row{Column(Modifier.weight(1f)){Text("تكلفة القائمة",color=Color(0xFFD2ECE7));Text(money(vm.expectedTotal),color=Color.White,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)};Column(Modifier.weight(1f)){Text("المشتريات حتى الآن",color=Color(0xFFD2ECE7));Text(money(vm.purchasedTotal),color=Color.White,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}}
+  if(vm.missingPrices>0)Text("${vm.missingPrices} أصناف بلا سعر • الإجمالي تقديري",color=Color(0xFFFFCB98),style=MaterialTheme.typography.labelMedium)
+  Button(onClick=market,colors=ButtonDefaults.buttonColors(containerColor=Color.White,contentColor=Color(0xFF004541)),modifier=Modifier.fillMaxWidth().height(48.dp)){Icon(Icons.Default.ShoppingCart,null);Spacer(Modifier.width(8.dp));Text("ابدأ التسوّق")}
+ }}}
+ item{Text("ابدأ القائمة",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
+ item{Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){QuickAction("صوّر قائمة ورقية","قراءة ومراجعة",Icons.Default.CameraAlt,Modifier.weight(1f),true,photo);QuickAction("دليل المنتجات","اختر من المشتريات",Icons.Default.Inventory2,Modifier.weight(1f),false,catalog)}}
+ item{ShoppingPanel{Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.ReceiptLong,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(34.dp));Column(Modifier.weight(1f).padding(horizontal=12.dp)){Text("دقّق الفاتورة",fontWeight=FontWeight.Bold);Text("قارن الأصناف والأسعار بعد الشراء",style=MaterialTheme.typography.bodySmall)};IconButton(receipt){Icon(Icons.Default.ChevronLeft,"فتح")}}}}
+ item{Text("آخر جولة",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
+ item{val last=vm.history.firstOrNull();if(last==null)ShoppingPanel{Text("ستظهر جولاتك هنا بعد حفظ أول عملية تسوّق.")}else ShoppingPanel{Text(dateLabel(last.timestamp),fontWeight=FontWeight.SemiBold);Text("${last.items.count{it.purchased}} أصناف • ${money(last.receiptTotal?:last.paidKnown)}");Button(onClick={trip(last)},modifier=Modifier.fillMaxWidth()){Text("اختر من الجولة السابقة")}}}
+ }
 }
-
-@Composable
-private fun CategoryHeader(name: String, selected: Int) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 1.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.size(28.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = categoryIcon(name),
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-        }
-        Spacer(Modifier.width(7.dp))
-        Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        if (selected > 0) {
-            Spacer(Modifier.width(6.dp))
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Text(
-                    "$selected",
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-        }
-    }
+@Composable private fun QuickAction(title:String,sub:String,icon:ImageVector,modifier:Modifier,accent:Boolean,click:()->Unit){
+ Surface(onClick=click,modifier=modifier.heightIn(min=128.dp),shape=RoundedCornerShape(22.dp),color=if(accent)Color(0xFFFE932C)else MaterialTheme.colorScheme.surface,border=if(accent)null else BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)){
+ Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Icon(icon,null,tint=if(accent)Color(0xFF3D2200)else MaterialTheme.colorScheme.primary,modifier=Modifier.size(34.dp));Text(title,fontWeight=FontWeight.Bold,color=if(accent)Color(0xFF3D2200)else MaterialTheme.colorScheme.onSurface);Text(sub,style=MaterialTheme.typography.labelMedium,color=if(accent)Color(0xFF3D2200)else MaterialTheme.colorScheme.onSurfaceVariant)}
+ }}
+@Composable private fun MarketScreen(vm:ShoppingViewModel,aisle:String,choose:(String)->Unit,edit:(ShoppingItem)->Unit,catalog:()->Unit,receipt:()->Unit,finish:()->Unit){
+ var hide by rememberSaveable{mutableStateOf(false)}
+ val cart=vm.items.filter{it.selected};val categories=(ShoppingCategories.options+cart.map{it.category}).distinct().filter{c->cart.any{it.category==c}}
+ val visible=cart.filter{(aisle.isBlank()||it.category==aisle)&&(!hide||!it.purchased)}
+ Column(Modifier.fillMaxSize()){
+ LazyColumn(Modifier.weight(1f).padding(horizontal=16.dp),contentPadding=PaddingValues(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+ item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("الأقسام",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("اختر القسم اللي أنت فيه",style=MaterialTheme.typography.bodySmall)};TextButton(catalog){Icon(Icons.Default.Add,null);Text("أصناف")}}}
+ if(cart.isEmpty())item{ShoppingPanel{Text("قائمتك فارغة");Button(catalog){Text("اختر الأصناف")}}}
+ if(cart.isNotEmpty())item{FilterChip(aisle.isBlank(),{choose("")},{Text("كل الأقسام • ${cart.size}")});}
+ items(categories.chunked(2)){pair->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){pair.forEach{c->val count=cart.count{it.category==c&&!it.purchased};Surface(onClick={choose(c)},modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),color=if(aisle==c)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,border=BorderStroke(1.dp,if(aisle==c)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)){Row(Modifier.padding(11.dp),verticalAlignment=Alignment.CenterVertically){Icon(aisleIcon(c),null,tint=if(aisle==c)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,modifier=Modifier.size(23.dp));Column(Modifier.padding(start=7.dp)){Text(c,style=MaterialTheme.typography.labelLarge,color=if(aisle==c)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface);Text("باقي $count",style=MaterialTheme.typography.labelSmall,color=if(aisle==c)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)}}}};if(pair.size==1)Spacer(Modifier.weight(1f))}}
+ item{Row(verticalAlignment=Alignment.CenterVertically){Text(if(aisle.isBlank())"كل المشتريات" else aisle,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("إخفاء المنجز",style=MaterialTheme.typography.labelMedium);Switch(hide,{hide=it})}}
+ if(aisle.isBlank())visible.groupBy{it.category}.toSortedMap().forEach{(c,rows)->item{Text(c,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)};items(rows,key={it.id}){p->CartRow(p,vm,edit)}} else items(visible,key={it.id}){p->CartRow(p,vm,edit)}
+ }
+ if(cart.isNotEmpty())Surface(shadowElevation=6.dp,color=MaterialTheme.colorScheme.surface){Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Row{Text("المجموع حتى الآن",Modifier.weight(1f));Text(money(vm.purchasedTotal),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)};if(vm.missingPurchasedPrices>0)Text("${vm.missingPurchasedPrices} مشتريات بدون سعر",style=MaterialTheme.typography.labelMedium);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(receipt,modifier=Modifier.weight(1f)){Text("الفاتورة")};Button(finish,enabled=vm.purchasedCount>0,modifier=Modifier.weight(1f)){Text("حفظ الجولة")}}}}
+ }}
+@Composable private fun CartRow(p:ShoppingItem,vm:ShoppingViewModel,edit:(ShoppingItem)->Unit){ShoppingPanel{Row(verticalAlignment=Alignment.CenterVertically){Checkbox(p.purchased,{vm.togglePurchased(p.id)});Column(Modifier.weight(1f).clickable{edit(p)}){Text(p.name,fontWeight=FontWeight.SemiBold);Text(if(p.quantity.isBlank())"الكمية غير محددة" else p.quantity,style=MaterialTheme.typography.bodySmall);if(p.purchased)Text("تم الشراء",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)};Column(horizontalAlignment=Alignment.End){Text(money(p.actualPrice?:p.expectedPrice),fontWeight=FontWeight.SemiBold);TextButton(onClick={edit(p)}){Text("تعديل")}}}}}
+@Composable private fun CatalogScreen(vm:ShoppingViewModel,add:()->Unit,edit:(ShoppingItem)->Unit){
+ var query by rememberSaveable{mutableStateOf("")};var category by rememberSaveable{mutableStateOf("")}
+ val v=vm.items.filter{(query.isBlank()||itemKey(it.name).contains(itemKey(query)))&&(category.isBlank()||it.category==category)}
+ LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),contentPadding=PaddingValues(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+ item{Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(query,{query=it},modifier=Modifier.weight(1f),label={Text("ابحث عن صنف")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true);IconButton(add){Icon(Icons.Default.AddCircle,"إضافة صنف")}}}
+ item{Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){CategoryChooser(category.ifBlank{"كل الأقسام"}){category=if(it=="كل الأقسام")"" else it}};TextButton({category=""}){Text("الكل")}}}
+ v.groupBy{it.category}.toList().sortedBy{ShoppingCategories.options.indexOf(it.first)}.forEach{(c,rows)->item{Text(c,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)};items(rows,key={it.id}){p->ShoppingPanel{Row(verticalAlignment=Alignment.CenterVertically){Checkbox(p.selected,{vm.toggleSelected(p.id)});Column(Modifier.weight(1f).clickable{edit(p)}){Text(p.name,fontWeight=FontWeight.SemiBold);Text(if(p.lastPrice!=null)"آخر سعر: "+money(p.lastPrice)+(if(p.lastQuantity.isNotBlank())" • "+p.lastQuantity else "")else "اضغط للتعديل",style=MaterialTheme.typography.bodySmall)};IconButton({edit(p)}){Icon(Icons.Default.Edit,"تعديل الصنف")}}}}}
+ }}
+@Composable private fun ProductEditor(p:ShoppingItem?,dismiss:()->Unit,save:(String,String,String,Long?,Long?)->Unit,delete:(()->Unit)?){
+ var name by remember{mutableStateOf(p?.name.orEmpty())};var category by remember{mutableStateOf(p?.category?:ShoppingCategories.OTHER)}
+ var qty by remember{mutableStateOf(p?.quantity?.ifBlank{p.lastQuantity}.orEmpty())};var price by remember{mutableStateOf(priceInput(p?.expectedPrice?:p?.lastPrice))};var actual by remember{mutableStateOf(priceInput(p?.actualPrice))};var manual by remember{mutableStateOf(p!=null)};var confirmDelete by remember{mutableStateOf(false)}
+ AlertDialog(onDismissRequest=dismiss,title={Text(if(p==null)"صنف جديد" else "تعديل الصنف")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){OutlinedTextField(name,{name=it;if(!manual)category=ShoppingCategories.forName(it)},label={Text("اسم الصنف")},singleLine=true);CategoryChooser(category){category=it;manual=true};OutlinedTextField(qty,{qty=it},label={Text("الكمية (مثلاً ٢ كيلو)")},singleLine=true);OutlinedTextField(price,{price=it},label={Text("السعر لهذه الكمية (د.أ)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=price.isNotBlank()&&parseFils(price)==null,singleLine=true);if(p?.purchased==true||p?.actualPrice!=null)OutlinedTextField(actual,{actual=it},label={Text("السعر الفعلي")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),isError=actual.isNotBlank()&&parseFils(actual)==null,singleLine=true);if(delete!=null)TextButton({confirmDelete=true}){Text("حذف الصنف",color=MaterialTheme.colorScheme.error)}}},confirmButton={Button({save(name.trim(),category,qty,parseFils(price),parseFils(actual))},enabled=name.isNotBlank()&&(price.isBlank()||parseFils(price)!=null)&&(actual.isBlank()||parseFils(actual)!=null)){Text("حفظ")}},dismissButton={TextButton(dismiss){Text("إلغاء")}})
+ if(confirmDelete)AlertDialog(onDismissRequest={confirmDelete=false},title={Text("حذف الصنف؟")},text={Text("السجل السابق سيبقى محفوظاً.")},confirmButton={TextButton({delete?.invoke()}){Text("حذف")}},dismissButton={TextButton({confirmDelete=false}){Text("إلغاء")}})
 }
-
-@Composable
-private fun MasterItemCard(
-    item: ShoppingItem,
-    onToggle: () -> Unit,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-) {
-    ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = false,
-                onCheckedChange = { onToggle() }
-            )
-            Text(
-                text = item.name,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge
-            )
-            IconButton(
-                onClick = onEdit,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Icon(
-                    Icons.Default.Edit,
-                    contentDescription = "تعديل ${item.name}",
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(40.dp)
-            ) {
-                Icon(
-                    Icons.Default.Delete,
-                    contentDescription = "حذف ${item.name}",
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CartScreen(viewModel: ShoppingViewModel, modifier: Modifier = Modifier) {
-    var filter by remember { mutableStateOf(CartFilter.REMAINING) }
-    var showFinishConfirm by rememberSaveable { mutableStateOf(false) }
-    var showClearPurchasedConfirm by rememberSaveable { mutableStateOf(false) }
-
-    val selected = viewModel.items.filter { it.selected }
-    val visible = when (filter) {
-        CartFilter.REMAINING -> selected.filter { !it.purchased }
-        CartFilter.ALL -> selected
-        CartFilter.PURCHASED -> selected.filter { it.purchased }
-    }
-
-    if (selected.isEmpty()) {
-        Column(modifier.fillMaxSize()) {
-            EmptyState(
-                icon = Icons.Default.ShoppingCart,
-                title = "السلة فارغة",
-                subtitle = "ارجع إلى القائمة واختر المواد التي تريد شراءها.",
-                modifier = Modifier.weight(1f)
-            )
-        }
-        return
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
-    ) {
-        CartProgressCard(viewModel)
-
-        LazyRow(
-            contentPadding = PaddingValues(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            item {
-                FilterChip(
-                    selected = filter == CartFilter.REMAINING,
-                    onClick = { filter = CartFilter.REMAINING },
-                    label = { Text("المتبقي ${viewModel.remainingCount}") }
-                )
-            }
-            item {
-                FilterChip(
-                    selected = filter == CartFilter.ALL,
-                    onClick = { filter = CartFilter.ALL },
-                    label = { Text("الكل ${viewModel.selectedCount}") }
-                )
-            }
-            item {
-                FilterChip(
-                    selected = filter == CartFilter.PURCHASED,
-                    onClick = { filter = CartFilter.PURCHASED },
-                    label = { Text("تم شراؤه ${viewModel.purchasedCount}") }
-                )
-            }
-        }
-
-        if (viewModel.remainingCount == 0) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.DoneAll, contentDescription = null)
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text("اكتملت المشتريات", fontWeight = FontWeight.Bold)
-                        Text("كل المواد الموجودة في السلة تم شراؤها.")
-                    }
-                }
-            }
-        }
-
-        if (visible.isEmpty()) {
-            EmptyState(
-                icon = Icons.Default.CheckCircle,
-                title = "لا توجد مواد هنا",
-                subtitle = "غيّر الفلتر لعرض بقية السلة.",
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                visible.groupBy { it.category }.forEach { (category, group) ->
-                    item(key = "cart-category-$category") { CategoryHeader(category, group.size) }
-                    items(group, key = { it.id }) { item ->
-                        CartItemCard(
-                            item = item,
-                            onTogglePurchased = { viewModel.togglePurchased(item.id) },
-                            onReturnToList = { viewModel.toggleSelected(item.id) }
-                        )
-                    }
-                }
-            }
-        }
-
-        if (viewModel.purchasedCount > 0) {
-            OutlinedButton(
-                onClick = { showClearPurchasedConfirm = true },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("إزالة المشتريات المنجزة من السلة")
-            }
-        }
-
-        Button(
-            onClick = { showFinishConfirm = true },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(bottom = 4.dp),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Icon(Icons.Default.RestartAlt, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("إنهاء التسوق وتجهيز القائمة للمرة القادمة")
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-
-    if (showClearPurchasedConfirm) {
-        AlertDialog(
-            onDismissRequest = { showClearPurchasedConfirm = false },
-            title = { Text("إزالة المشتريات المنجزة؟") },
-            text = { Text("تُزال المواد التي تم شراؤها من السلة، وتبقى أسماؤها في القائمة الأساسية.") },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.clearPurchasedFromCart()
-                    filter = CartFilter.REMAINING
-                    showClearPurchasedConfirm = false
-                }) { Text("إزالة") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearPurchasedConfirm = false }) { Text("إلغاء") }
-            }
-        )
-    }
-
-    if (showFinishConfirm) {
-        AlertDialog(
-            onDismissRequest = { showFinishConfirm = false },
-            icon = { Icon(Icons.Default.RestartAlt, contentDescription = null) },
-            title = { Text("إنهاء جولة التسوق؟") },
-            text = {
-                Text("سيتم إفراغ السلة وإلغاء علامات الشراء، وستبقى كل المواد في القائمة الأساسية محفوظة.")
-            },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.finishShopping()
-                    showFinishConfirm = false
-                }) { Text("إنهاء") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showFinishConfirm = false }) { Text("إلغاء") }
-            }
-        )
-    }
-}
-
-@Composable
-private fun CartProgressCard(viewModel: ShoppingViewModel) {
-    val progress = if (viewModel.selectedCount == 0) 0f
-    else viewModel.purchasedCount.toFloat() / viewModel.selectedCount.toFloat()
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        shape = RoundedCornerShape(28.dp)
-    ) {
-        Column(Modifier.padding(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    modifier = Modifier.size(48.dp),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Default.ShoppingCart,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("جولة التسوق", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text("تم ${viewModel.purchasedCount} • متبقي ${viewModel.remainingCount}")
-                }
-                Text(
-                    "${(progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun CartItemCard(
-    item: ShoppingItem,
-    onTogglePurchased: () -> Unit,
-    onReturnToList: () -> Unit
-) {
-    ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onTogglePurchased),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = if (item.purchased)
-                MaterialTheme.colorScheme.secondaryContainer
-            else
-                MaterialTheme.colorScheme.surface
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Checkbox(
-                checked = item.purchased,
-                onCheckedChange = { onTogglePurchased() }
-            )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = item.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    textDecoration = if (item.purchased) TextDecoration.LineThrough else TextDecoration.None
-                )
-                Text(
-                    item.category,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            OutlinedButton(
-                onClick = onReturnToList,
-                shape = RoundedCornerShape(14.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    Icons.Default.List,
-                    contentDescription = "إرجاع ${item.name} إلى القائمة",
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("إرجاع")
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyState(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier
-) {
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(32.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(72.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun ItemEditorDialog(
-    title: String,
-    initialName: String,
-    initialCategory: String,
-    onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit
-) {
-    var name by remember(initialName) { mutableStateOf(initialName) }
-    var category by remember(initialCategory) { mutableStateOf(initialCategory) }
-    val quickCategories = ShoppingCategories.options
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("اسم المادة") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp)
-                )
-                OutlinedTextField(
-                    value = category,
-                    onValueChange = { category = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("التصنيف") },
-                    placeholder = { Text(ShoppingCategories.forName(name)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp)
-                )
-                Text(
-                    "تصنيفات سريعة",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    items(quickCategories) { quick ->
-                        FilterChip(
-                            selected = category == quick,
-                            onClick = { category = quick },
-                            label = { Text(quick) }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(name.trim(), category.trim().ifBlank { ShoppingCategories.forName(name) }) },
-                enabled = name.isNotBlank()
-            ) { Text("حفظ") }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) { Text("إلغاء") }
-        }
-    )
-}
-
-private fun categoryIcon(category: String): ImageVector = when (category) {
-    "لحوم ومجمدات" -> Icons.Default.Kitchen
-    "بهارات" -> Icons.Default.Restaurant
-    ShoppingCategories.CLEANING, ShoppingCategories.CARE, "منظفات وعناية" -> Icons.Default.CleaningServices
-    "الكل" -> Icons.Default.List
-    else -> Icons.Default.LocalGroceryStore
+@Composable private fun HistoryScreen(vm:ShoppingViewModel,open:(ShoppingTrip)->Unit){LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),contentPadding=PaddingValues(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){if(vm.history.isEmpty())item{ShoppingPanel{Text("لا يوجد سجل بعد",fontWeight=FontWeight.Bold);Text("بعد التسوّق احفظ الجولة لتبقى الأسعار والأصناف مرجعاً.")}};items(vm.history,key={it.id}){t->ShoppingPanel{Row{Text(dateLabel(t.timestamp),Modifier.weight(1f),fontWeight=FontWeight.Bold);StatusBadge("محفوظة",true)};Text("${t.items.count{it.purchased}} مشتريات",style=MaterialTheme.typography.bodySmall);Text(money(t.receiptTotal?:t.paidKnown),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text(if(t.receiptTotal!=null)"الإجمالي من الفاتورة" else "مجموع الأسعار المعروفة",style=MaterialTheme.typography.labelSmall);Button({open(t)},modifier=Modifier.fillMaxWidth()){Text("التفاصيل وإعادة الاختيار")}}}}}
+@Composable private fun TripDetail(t:ShoppingTrip,replay:(Set<String>)->Unit){
+ val picked=remember(t.id){mutableStateListOf<String>().apply{addAll(t.items.filter{it.purchased}.map{it.productId})}}
+ Column(Modifier.fillMaxSize()){LazyColumn(Modifier.weight(1f).padding(horizontal=16.dp),contentPadding=PaddingValues(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){item{ShoppingPanel{Text(dateLabel(t.timestamp),fontWeight=FontWeight.Bold);Text("حدد أصنافاً لإعادة إضافتها. تُستخدم التصنيفات والأسعار المحفوظة الأحدث.")}};items(t.items.filter{it.purchased},key={it.productId}){p->ShoppingPanel{Row(verticalAlignment=Alignment.CenterVertically){Checkbox(p.productId in picked,{if(it)picked.add(p.productId)else picked.remove(p.productId)});Column(Modifier.weight(1f)){Text(p.name,fontWeight=FontWeight.Bold);Text(p.category+" • "+p.quantity,style=MaterialTheme.typography.bodySmall)};Text(money(p.actualPrice?:p.expectedPrice))}}}};Button({replay(picked.toSet())},enabled=picked.isNotEmpty(),modifier=Modifier.fillMaxWidth().padding(16.dp).height(52.dp)){Text("أضف ${picked.size} أصناف للجولة")}}
 }

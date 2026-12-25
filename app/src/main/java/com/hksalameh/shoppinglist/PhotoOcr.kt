@@ -10,7 +10,8 @@ import android.net.Uri
 import java.nio.FloatBuffer
 import kotlin.math.roundToInt
 
-internal data class ScannedItem(val item: ImportItem, val image: Bitmap, val suggestion: String?)
+internal data class ScannedItem(val item: ImportItem, val image: Bitmap, val suggestion: String?,val confidence:Float,val needsReview:Boolean)
+internal data class RawReceiptLine(val candidate:ReceiptCandidate,val image:Bitmap)
 internal data class PhotoOcrResult(val items: List<ScannedItem>, val unreadable: Int)
 
 
@@ -51,6 +52,15 @@ internal class PhotoOcr(private val context: Context) {
         return PhotoOcrResult(rows, unreadable)
     }
 
+    fun recognizeReceipt(uri:Uri):List<RawReceiptLine>{
+        val runtime=OrtEnvironment.getEnvironment()
+        val dictionary=context.assets.open("ocr/arabic-dictionary.txt").bufferedReader().use{listOf("")+it.readLines()+" "}
+        val photo=imageReader.decode(uri)?:return emptyList()
+        try{OrtSession.SessionOptions().use{options->options.setIntraOpNumThreads(2);options.setInterOpNumThreads(1);openModel(runtime,options,"PP-OCRv5_mobile_det.onnx").use{detector->openModel(runtime,options,"arabic_PP-OCRv5_mobile_rec.onnx").use{recognizer->
+            return detectRows(runtime,detector,photo,true).map{region->val line=readRow(runtime,recognizer,dictionary,photo,region,null);RawReceiptLine(receiptCandidate(line.text,line.confidence)?:ReceiptCandidate("",null,line.text,line.confidence,uncertain=true),thumbnail(photo,region))}
+        }}}}finally{photo.recycle()}
+    }
+
     private fun recognizePage(
         runtime: OrtEnvironment,
         detector: OrtSession,
@@ -63,13 +73,17 @@ internal class PhotoOcr(private val context: Context) {
         val ink = extractBlueInk(photo)
         return try {
             val lines = detectRows(runtime, detector, ink ?: photo)
-            lines.mapNotNull { row ->
+            lines.map { row ->
                 val reads = listOfNotNull(
                     readRow(runtime, recognizer, dictionary, photo, row, catalog.takeIf { ink != null }),
                     ink?.let { readRow(runtime, recognizer, dictionary, it, row, catalog) }
                 )
-                val reviewed = resolveShoppingOcr(reads, vocabulary, handwriting = ink != null) ?: return@mapNotNull null
-                ScannedItem(reviewed.item, thumbnail(photo, row), reviewed.suggestion)
+                val reviewed = resolveShoppingOcr(reads, vocabulary, handwriting = ink != null)
+                val confidence=reads.maxOfOrNull{it.confidence}?:0f
+                val item=reviewed?.item?:ImportItem("")
+                // Catalog-assisted guesses remain proposals; no detected line is silently omitted.
+                val exact=reads.any{line->parseShoppingText(line.text).singleOrNull()?.let{itemKey(it.name)==itemKey(item.name)}==true&&line.confidence>=.85f}
+                ScannedItem(item,thumbnail(photo,row),reviewed?.suggestion,confidence,!exact||!vocabulary.isExact(item.name)||reviewed?.suggestion!=null)
             }
         } finally {
             ink?.recycle()
@@ -133,7 +147,7 @@ internal class PhotoOcr(private val context: Context) {
         return runtime.createSession(model, options)
     }
 
-    private fun detectRows(runtime: OrtEnvironment, detector: OrtSession, photo: Bitmap): List<PhotoRegion> {
+    private fun detectRows(runtime: OrtEnvironment, detector: OrtSession, photo: Bitmap, receipt:Boolean=false): List<PhotoRegion> {
         val scale = minOf(1f, DETECTION_EDGE.toFloat() / maxOf(photo.width, photo.height))
         val width = ((photo.width * scale / 32).roundToInt() * 32).coerceAtLeast(32)
         val height = ((photo.height * scale / 32).roundToInt() * 32).coerceAtLeast(32)
@@ -146,7 +160,7 @@ internal class PhotoOcr(private val context: Context) {
                 val mapHeight = shape[2].toInt()
                 val probabilities = map.floatBuffer
                 val mask = BooleanArray(mapWidth * mapHeight) { probabilities.get() > 0.30f }
-                photoTextRegions(mask, mapWidth, mapHeight).map { box ->
+                (if(receipt)receiptTextRegions(mask,mapWidth,mapHeight)else photoTextRegions(mask, mapWidth, mapHeight)).map { box ->
                     PhotoRegion(
                         box.left * REGION_GRID / mapWidth,
                         box.top * REGION_GRID / mapHeight,

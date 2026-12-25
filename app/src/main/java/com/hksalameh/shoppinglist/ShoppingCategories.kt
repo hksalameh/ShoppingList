@@ -1,18 +1,19 @@
 package com.hksalameh.shoppinglist
 
 internal object ShoppingCategories {
-    const val CLEANING = "مواد تنظيف"
-    const val SPICES = "بهارات"
-    const val CANNED = "معلبات"
-    const val PANTRY = "مواد تموينية"
+    const val CLEANING = "المنظفات"
+    const val SPICES = "البهارات"
+    const val CANNED = "المعلبات"
+    const val PANTRY = "الأرز والحبوب"
+    const val GROCERIES = "مواد تموينية"
     const val MEAT = "لحوم ومجمدات"
-    const val DAIRY = "ألبان وأجبان وبيض"
+    const val DAIRY = "الألبان والثلاجة"
     const val CARE = "عناية شخصية"
-    const val FRESH = "خضار وفواكه"
+    const val FRESH = "الخضار والفواكه"
     const val OTHER = "أخرى"
     const val LEGACY_IMPORT = "من صورة"
 
-    val options = listOf(PANTRY, CANNED, SPICES, CLEANING, MEAT, DAIRY, CARE, FRESH, OTHER)
+    val options = listOf(FRESH, DAIRY, MEAT, CANNED, PANTRY, GROCERIES, SPICES, CLEANING, CARE, OTHER)
 
     // More specific matches come first, such as "بهارات دجاج" and "بازيلا مجمدة".
     private val rules = listOf(
@@ -23,7 +24,8 @@ internal object ShoppingCategories {
         MEAT to "دجاج لحمة لحم زنجر سمك مجمد مجمدة برغر كفتة روبيان نقانق",
         DAIRY to "حليب لبن لبنة جبن جبنة أجبان موزاريلا بيض قشطة زبدة سمنة جميد زبادي",
         FRESH to "تفاح موز خيار بندورة نارنج برتقال بصل بطاطا خس خضار فواكه",
-        PANTRY to "رز أرز بسمتي مكرونة معكرونة معكرونه عدس حمص فاصوليا فاصولية فول سكر شاي قهوة نسكافيه طحين دقيق زيت زيتون عسل زبيب فستق بندق لوز كتشب كاتشب باربيكيو صوص فطر أناناس خبز شوفان جوز"
+        PANTRY to "رز أرز بسمتي مكرونة معكرونة معكرونه عدس حمص فاصوليا فاصولية فول طحين دقيق خبز شوفان",
+        GROCERIES to "سكر شاي قهوة نسكافيه زيت زيتون عسل زبيب فستق بندق لوز كتشب كاتشب باربيكيو صوص فطر أناناس جوز"
     ).map { (category, words) -> category to words.split(' ').map(::classificationKey).toSet() }
 
     private val phrases = mapOf(
@@ -43,6 +45,21 @@ internal object ShoppingCategories {
 
     fun fromStored(name: String, category: String): String =
         if (category.isBlank() || category == LEGACY_IMPORT) forName(name) else category
+
+    fun migrate(name:String,category:String,seed:Boolean):String{
+        val known=forName(name)
+        return when(category){
+            "مواد غذائية","منظفات وعناية",LEGACY_IMPORT,"" -> known
+            "لحوم ومجمدات" -> if(seed&&known!=OTHER) known else category
+            "مواد تموينية" -> if(seed&&known!=OTHER)known else GROCERIES
+            "معلبات" -> CANNED
+            "بهارات" -> SPICES
+            "مواد تنظيف" -> CLEANING
+            "ألبان وأجبان وبيض","ألبان" -> DAIRY
+            "خضار وفواكه" -> FRESH
+            else -> category
+        }
+    }
 
     private fun classificationKey(value: String) = itemKey(value).replace('ة', 'ه')
 }

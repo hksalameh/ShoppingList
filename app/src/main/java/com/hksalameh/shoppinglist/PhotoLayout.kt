@@ -70,3 +70,17 @@ private inline fun occupiedRanges(size: Int, gap: Int, occupied: (Int) -> Boolea
     if (first >= 0) ranges.add(first..last)
     return ranges
 }
+
+// Receipt rows are kept as horizontal bands so names and price columns can be reviewed together.
+internal fun receiptTextRegions(mask:BooleanArray,width:Int,height:Int):List<PhotoRegion>{
+ require(mask.size==width*height)
+ val rows=occupiedRanges(height,3){y->countAtLeast(width,4){x->mask[y*width+x]}}
+ return rows.mapNotNull{r->
+  var left=width;var right=0
+  for(y in r)for(x in 0 until width)if(mask[y*width+x]){left=minOf(left,x);right=maxOf(right,x)}
+  if(right-left<8||r.last-r.first<3)null else {
+   val pad=((r.last-r.first)/3).coerceIn(3,16)
+   PhotoRegion((left-pad).coerceAtLeast(0),(r.first-pad).coerceAtLeast(0),(right+pad+1).coerceAtMost(width),(r.last+pad+1).coerceAtMost(height))
+  }
+ }.take(180)
+}
