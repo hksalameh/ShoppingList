@@ -48,5 +48,5 @@ internal class ReceiptReviewViewModel(app:Application):AndroidViewModel(app){
  fun add(){rows.add(ReceiptReviewRow(nextId++,"","",null,null,null,"",ShoppingCategories.OTHER))}
  fun discard(id:Int){rows.removeAll{it.id==id}}
  fun clear(){rows.clear();message=null;totalText=""}
- fun setMessage(s:String){message=s}
+ fun showMessage(s:String){message=s}
 }
