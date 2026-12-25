@@ -13,6 +13,14 @@ internal class ShoppingVocabulary(knownNames: List<String>) {
 
     fun isExact(name: String): Boolean = matchingKey(name) in names
 
+    // Exact known spelling or a declared alias only; no edit-distance guessing.
+    fun exactLabel(name: String): String? {
+        val key = matchingKey(name)
+        names[key]?.let { return it }
+        return aliases.entries.filter { (_, variants) -> variants.any { matchingKey(it) == key } }
+            .map { it.key }.distinct().singleOrNull()
+    }
+
     fun suggest(name: String): String? {
         val key = matchingKey(name)
         if (key.length < 3) return null

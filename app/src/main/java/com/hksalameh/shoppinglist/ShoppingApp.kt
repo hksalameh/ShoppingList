@@ -52,13 +52,14 @@ private fun aisleIcon(c:String):ImageVector=when(c){
 }
 private fun dateLabel(t:Long)=SimpleDateFormat("dd MMM yyyy • HH:mm",Locale.forLanguageTag("ar-JO")).format(Date(t))
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun ShoppingApp(vm:ShoppingViewModel,photo:PhotoImportViewModel,receipt:ReceiptReviewViewModel){
+@Composable internal fun ShoppingApp(vm:ShoppingViewModel,photo:PhotoImportViewModel,receipt:ReceiptReviewViewModel,themeMode:String,dark:Boolean,onTheme:(String)->Unit){
  var screen by rememberSaveable{mutableStateOf("home")}
  var aisle by rememberSaveable{mutableStateOf("")}
  var editId by rememberSaveable{mutableStateOf<String?>(null)}
  var add by rememberSaveable{mutableStateOf(false)}
  var activeTrip by rememberSaveable{mutableStateOf<String?>(null)}
  var finish by remember{mutableStateOf(false)}
+ var themeMenu by remember{mutableStateOf(false)}
  val ctx=LocalContext.current
  var message by remember{mutableStateOf("")}
  var restore by remember{mutableStateOf<String?>(null)}
@@ -69,7 +70,17 @@ private fun dateLabel(t:Long)=SimpleDateFormat("dd MMM yyyy • HH:mm",Locale.fo
  val goBack={screen=if(screen in listOf("photo","receipt"))"market" else if(screen=="trip")"history" else "home"}
  BackHandler(!main||screen!="home",onBack=goBack)
  LaunchedEffect(photo.shareRequest){if(photo.shareRequest>0)screen="photo"}
- Scaffold(topBar={TopAppBar(title={Column{Text(when(screen){"home"->"مشترياتي";"market"->"تسوّق حسب القسم";"catalog"->"دليل المنتجات";"history"->"الرحلات السابقة";"photo"->"القائمة الورقية";"receipt"->"مراجعة الفاتورة";"trip"->"تفاصيل الجولة";else->"النسخ الاحتياطي"},fontWeight=FontWeight.Bold);if(screen=="home")Text("تسوّق بترتيب وراحة",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}},navigationIcon={if(!main)IconButton(onClick=goBack){Icon(Icons.Default.ArrowBack,"رجوع")}},actions={if(main)IconButton(onClick={screen="backup"}){Icon(Icons.Default.Settings,"النسخ الاحتياطي")}},colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background))},
+ Scaffold(topBar={TopAppBar(title={Column{Text(when(screen){"home"->"مشترياتي";"market"->"تسوّق حسب القسم";"catalog"->"دليل المنتجات";"history"->"الرحلات السابقة";"photo"->"القائمة الورقية";"receipt"->"مراجعة الفاتورة";"trip"->"تفاصيل الجولة";else->"النسخ الاحتياطي"},fontWeight=FontWeight.Bold);if(screen=="home")Text("تسوّق بترتيب وراحة",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}},navigationIcon={if(!main)IconButton(onClick=goBack){Icon(Icons.Default.ArrowBack,"رجوع")}},actions={
+  Box{
+   IconButton(onClick={themeMenu=true}){Icon(if(dark)Icons.Default.LightMode else Icons.Default.DarkMode,"تغيير المظهر")}
+   DropdownMenu(expanded=themeMenu,onDismissRequest={themeMenu=false}){
+    listOf("light" to "نهاري","dark" to "ليلي","system" to "حسب الجهاز").forEach{(m,label)->
+     DropdownMenuItem(text={Text(label)},onClick={onTheme(m);themeMenu=false},leadingIcon={if(themeMode==m)Icon(Icons.Default.Check,null) else Spacer(Modifier.size(24.dp))})
+    }
+   }
+  }
+  if(main)IconButton(onClick={screen="backup"}){Icon(Icons.Default.Settings,"النسخ الاحتياطي")}
+ },colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background))},
  bottomBar={if(main)NavigationBar(containerColor=MaterialTheme.colorScheme.surface){tabs.forEach{(id,label,icon)->NavigationBarItem(screen==id,{screen=id},icon={Icon(icon,null)},label={Text(label)})}}}){
   padding->Box(Modifier.fillMaxSize().padding(padding)){
    when(screen){
@@ -80,7 +91,7 @@ private fun dateLabel(t:Long)=SimpleDateFormat("dd MMM yyyy • HH:mm",Locale.fo
     "trip"->vm.history.firstOrNull{it.id==activeTrip}?.let{trip->TripDetail(trip){ids->vm.replay(trip,ids);aisle="";screen="market"}}
     "photo"->PhotoScreen(vm,photo,onOpenCart={aisle="";screen="market"})
     "receipt"->ReceiptScreen(vm,receipt,onDone={screen="market"})
-    "backup"->Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){ShoppingPanel{Text("بياناتك محفوظة على جهازك",style=MaterialTheme.typography.titleLarge);Text("احفظ نسخة في ملفات الهاتف أو Google Drive بالنقر على حفظ، واسترجعها عند الحاجة.");Button(onClick={save.launch("mushtariyati-backup.json")},modifier=Modifier.fillMaxWidth()){Text("حفظ نسخة")};OutlinedButton(onClick={open.launch(arrayOf("application/json","application/octet-stream","text/*"))},modifier=Modifier.fillMaxWidth()){Text("استرجاع نسخة")}};if(message.isNotBlank())Text(message)}
+    "backup"->Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){ShoppingPanel{Text("المظهر",style=MaterialTheme.typography.titleLarge);Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("light" to "نهاري","dark" to "ليلي","system" to "تلقائي").forEach{(m,l)->FilterChip(themeMode==m,{onTheme(m)},{Text(l)})}}};ShoppingPanel{Text("بياناتك محفوظة على جهازك",style=MaterialTheme.typography.titleLarge);Text("احفظ نسخة في ملفات الهاتف أو Google Drive بالنقر على حفظ، واسترجعها عند الحاجة.");Button(onClick={save.launch("mushtariyati-backup.json")},modifier=Modifier.fillMaxWidth()){Text("حفظ نسخة")};OutlinedButton(onClick={open.launch(arrayOf("application/json","application/octet-stream","text/*"))},modifier=Modifier.fillMaxWidth()){Text("استرجاع نسخة")}};if(message.isNotBlank())Text(message)}
    }
    vm.loadError?.let{Surface(color=MaterialTheme.colorScheme.errorContainer,modifier=Modifier.align(Alignment.TopCenter)){Text(it,Modifier.padding(12.dp),color=MaterialTheme.colorScheme.onErrorContainer)}}
   }

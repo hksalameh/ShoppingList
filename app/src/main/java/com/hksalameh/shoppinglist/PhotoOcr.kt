@@ -80,10 +80,8 @@ internal class PhotoOcr(private val context: Context) {
                 )
                 val reviewed = resolveShoppingOcr(reads, vocabulary, handwriting = ink != null)
                 val confidence=reads.maxOfOrNull{it.confidence}?:0f
-                val item=reviewed?.item?:ImportItem("")
-                // Catalog-assisted guesses remain proposals; no detected line is silently omitted.
-                val exact=reads.any{line->parseShoppingText(line.text).singleOrNull()?.let{itemKey(it.name)==itemKey(item.name)}==true&&line.confidence>=.85f}
-                ScannedItem(item,thumbnail(photo,row),reviewed?.suggestion,confidence,!exact||!vocabulary.isExact(item.name)||reviewed?.suggestion!=null)
+                val decision=assessOcrApproval(reads,reviewed,vocabulary)
+                ScannedItem(decision.item,thumbnail(photo,row),reviewed?.suggestion,confidence,decision.needsReview)
             }
         } finally {
             ink?.recycle()

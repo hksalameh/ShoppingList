@@ -124,3 +124,54 @@ internal fun resolveShoppingOcr(
     ) ImportItem(match) else raw
     return ReviewedOcr(item, best?.second.takeIf { item == raw })
 }
+
+
+internal data class OcrApproval(val item: ImportItem, val needsReview: Boolean)
+
+/**
+ * Use observed agreement, not a fixed percentage alone. A guessed catalogue
+ * match, conflicting label/quantity, multi-item line, or unknown ambiguous name
+ * stays a question. This does not add anything until the user accepts the batch.
+ */
+internal fun assessOcrApproval(
+    reads: List<RecognizedLine>, resolved: ReviewedOcr?, vocabulary: ShoppingVocabulary
+): OcrApproval {
+    val proposed = resolved?.item ?: ImportItem("")
+    if (proposed.name.isBlank()) return OcrApproval(proposed, true)
+    val canonical = vocabulary.exactLabel(proposed.name)
+    val item = if (canonical != null) proposed.copy(name=canonical) else proposed
+    if (item.name.any { it in 'A'..'Z' || it in 'a'..'z' } ||
+        reads.any { it.text.contains('+') || it.text.contains('＋') })
+        return OcrApproval(item,true)
+    val parsed = reads.mapNotNull { r ->
+        parseShoppingText(r.text).singleOrNull()?.let { it to r.confidence }
+    }
+    fun quantityMatches(a:String,b:String) = (a.isBlank()==b.isBlank()) && sameQuantity(a,b)
+    fun label(i:ImportItem)=vocabulary.exactLabel(i.name)
+    val matching = parsed.filter { (i,_) ->
+        (if(canonical!=null)label(i)==canonical else itemKey(i.name)==itemKey(item.name)) &&
+            quantityMatches(i.quantity,item.quantity)
+    }
+    val conflict=parsed.any{(i,c)-> c>=.58f && (
+        if(canonical!=null) ((label(i)!=null&&label(i)!=canonical) ||
+            (label(i)==canonical&&!quantityMatches(i.quantity,item.quantity)))
+        else (itemKey(i.name)!=itemKey(item.name)||!quantityMatches(i.quantity,item.quantity))
+    )}
+    if(conflict)return OcrApproval(item,true)
+    val direct = if(canonical!=null)
+        matching.any{it.second>=.78f} || matching.count{it.second>=.57f}>=2
+    else matching.count{it.second>=.90f}>=2 && item.name.count{it.isLetter()}>=4
+    if(direct)return OcrApproval(item,false)
+    // The catalogue decoder may recover actual characters obscured by lines.
+    // Require agreement from both image passes, a wide margin over alternatives,
+    // corroborating raw text and no quantities that could have been discarded.
+    if(canonical!=null&&item.quantity.isBlank()&&parsed.none{it.first.quantity.isNotBlank()}){
+        val strong=reads.mapNotNull{it.catalogMatch}.filter{
+            vocabulary.exactLabel(it.name)==canonical&&it.loss<=5.5f&&it.margin>=4.0f
+        }
+        val corroborated=parsed.any{(i,c)->c>=.50f&&
+            (label(i)==canonical||vocabulary.suggest(i.name)==canonical)}
+        if(strong.size>=2&&corroborated)return OcrApproval(item,false)
+    }
+    return OcrApproval(item,true)
+}

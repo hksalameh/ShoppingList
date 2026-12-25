@@ -1,11 +1,14 @@
 package com.hksalameh.shoppinglist
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.IntentCompat
@@ -22,9 +25,19 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleSharedImage(intent)
 
         setContent {
-            ShoppingListTheme {
+            val settings = getSharedPreferences("appearance", Context.MODE_PRIVATE)
+            var mode by remember { mutableStateOf(settings.getString("theme", "system") ?: "system") }
+            val dark = when(mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !dark
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
+            }
+            ShoppingListTheme(darkTheme = dark) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    ShoppingApp(viewModel, photoImport, receipt)
+                    ShoppingApp(viewModel, photoImport, receipt, mode, dark) { newMode ->
+                        mode = newMode
+                        settings.edit().putString("theme", newMode).apply()
+                    }
                 }
             }
         }

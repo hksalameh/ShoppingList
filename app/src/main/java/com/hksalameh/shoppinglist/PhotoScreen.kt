@@ -87,6 +87,9 @@ internal fun PhotoScreen(
         .associateBy { itemKey(it.name) }
     val proposedRows = photo.rows.filter{it.approved}.map { it.item }
     val approvable = uniqueImportItems(proposedRows).filter { cartItems[itemKey(it.name)]?.purchased != true }
+    var showApproved by rememberSaveable { mutableStateOf(false) }
+    val confirmedRows = photo.rows.filter { it.approved }
+    val uncertainRows = photo.rows.filter { !it.approved }
     val duplicateCounts = photo.rows.map{it.item}.groupingBy { itemKey(it.name) }.eachCount()
 
     LazyColumn(
@@ -158,16 +161,28 @@ internal fun PhotoScreen(
 
         if (photo.rows.isNotEmpty()) {
             item {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("مراجعة القراءة • "+photo.rows.count{!it.approved}+" تحتاج تأكيد", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = photo::clear, enabled = !photo.busy) { Text("إلغاء المراجعة") }
+                ShoppingPanel {
+                    Text("نتيجة قراءة القائمة", style=MaterialTheme.typography.titleLarge, fontWeight=FontWeight.Bold)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        StatusBadge("${confirmedRows.size} واضحة",true)
+                        StatusBadge("${uncertainRows.size} تحتاج مراجعة",uncertainRows.isEmpty())
+                    }
+                    if(confirmedRows.isNotEmpty()){
+                        Text(confirmedRows.map{it.item.name}.distinct().joinToString("، "),style=MaterialTheme.typography.bodySmall,maxLines=if(showApproved)Int.MAX_VALUE else 3)
+                        TextButton(onClick={showApproved=!showApproved}){Text(if(showApproved)"إخفاء الأصناف الواضحة" else "تعديل الأصناف الواضحة")}
+                        Button(onClick={
+                            shopping.selectImported(approvable)
+                            photo.rows.filter{it.approved}.map{it.id}.forEach{photo.remove(it)}
+                            if(photo.rows.isEmpty())onOpenCart()
+                        },enabled=approvable.isNotEmpty()&&!photo.busy,modifier=Modifier.fillMaxWidth()){
+                            Text("إضافة ${approvable.size} أصناف دفعة واحدة")
+                        }
+                    }
+                    Text(if(uncertainRows.isEmpty())"القراءة جاهزة؛ راجع القائمة إذا أردت." else "راجع فقط الأصناف غير الواضحة أدناه.")
+                    TextButton(onClick=photo::clear,enabled=!photo.busy){Text("إلغاء المراجعة")}
                 }
             }
-            items(photo.rows, key = { it.id }) { row ->
+            items(if(showApproved) uncertainRows+confirmedRows else uncertainRows, key = { it.id }) { row ->
                 val key = itemKey(row.item.name)
                 val cartItem = cartItems[key]
                 val savedProduct=shopping.items.firstOrNull{itemKey(it.name)==key}
@@ -235,7 +250,7 @@ internal fun PhotoScreen(
                             }
                         }
                         savedProduct?.lastPrice?.let{Text("آخر سعر محفوظ: "+money(it),style=MaterialTheme.typography.bodySmall)}
-                        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(row.approved,{photo.confirm(row.id,it)},enabled=row.item.name.isNotBlank());Text(if(row.approved)"تم التأكيد" else "أكد هذا الصنف")}
+                        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(row.approved,{photo.confirm(row.id,it)},enabled=row.item.name.isNotBlank());Text(if(row.approved)"جاهز للإضافة" else "أكد التصحيح")}
                         note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
@@ -249,7 +264,7 @@ internal fun PhotoScreen(
                         shopping.selectImported(approvable)
                         // Keep unresolved rows in the review until explicitly resolved or discarded.
                         photo.rows.filter{it.approved}.map{it.id}.forEach{photo.remove(it)}
-                        onOpenCart()
+                        if(photo.rows.isEmpty()) onOpenCart()
                     },
                     enabled = approvable.isNotEmpty() && !photo.busy,
                     modifier = Modifier.fillMaxWidth()
