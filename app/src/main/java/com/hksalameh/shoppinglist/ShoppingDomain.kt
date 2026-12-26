@@ -39,3 +39,21 @@ internal fun receiptCandidate(raw:String,confidence:Float):ReceiptCandidate?{
  return ReceiptCandidate(name,price,raw,confidence.coerceIn(0f,1f),total,price==null||tokens.size!=1||confidence<.85f)
 }
 internal data class ApprovedReceiptLine(val productId:String?,val name:String,val category:String,val amount:Long,val quantity:String="")
+
+/** Fast search is deliberately global within the current cart; clearing it restores the aisle selection. */
+internal fun marketItems(cart:List<ShoppingItem>, aisles:Set<String>, query:String, hidePurchased:Boolean, missingActual:Boolean):List<ShoppingItem>{
+ val terms=itemKey(query).split(" ").filter{it.isNotBlank()}.map{it.replace('ة','ه')}
+ return cart.filter{p->
+  val name=itemKey(p.name).replace('ة','ه')
+  val category=itemKey(p.category).replace('ة','ه')
+  val matches=terms.all{term->name.contains(term)||category.contains(term)}
+  matches&&(terms.isNotEmpty()||aisles.isEmpty()||p.category in aisles)&&
+    (terms.isNotEmpty()||!hidePurchased||!p.purchased)&&(!missingActual||p.actualPrice==null)
+ }
+}
+internal fun toggleAisle(current:List<String>, category:String):ArrayList<String> =
+ ArrayList(if(category in current)current.filterNot{it==category}else current+category)
+internal fun ShoppingItem.withActualPurchase(amount:Long, qty:String=quantity, now:Long):ShoppingItem =
+ copy(selected=true,purchased=true,quantity=qty,actualPrice=amount,lastPrice=amount,lastQuantity=qty,lastPurchasedAt=now)
+
+internal fun receiptTotalStatus(printed:Long,lines:Long):Int=when(kotlin.math.abs(printed-lines)){0L->0;1L->1;else->2}

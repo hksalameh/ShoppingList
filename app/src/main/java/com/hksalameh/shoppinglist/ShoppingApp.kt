@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +57,8 @@ private fun dateLabel(t:Long)=SimpleDateFormat("dd MMM yyyy • HH:mm",Locale.fo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun ShoppingApp(vm:ShoppingViewModel,photo:PhotoImportViewModel,receipt:ReceiptReviewViewModel,themeMode:String,dark:Boolean,onTheme:(String)->Unit){
  var screen by rememberSaveable{mutableStateOf("home")}
- var aisle by rememberSaveable{mutableStateOf("")}
+ var aisles by rememberSaveable{mutableStateOf(arrayListOf<String>())}
+ var marketQuery by rememberSaveable{mutableStateOf("")}
  var editId by rememberSaveable{mutableStateOf<String?>(null)}
  var add by rememberSaveable{mutableStateOf(false)}
  var activeTrip by rememberSaveable{mutableStateOf<String?>(null)}
@@ -85,11 +89,11 @@ private fun dateLabel(t:Long)=SimpleDateFormat("dd MMM yyyy • HH:mm",Locale.fo
   padding->Box(Modifier.fillMaxSize().padding(padding)){
    when(screen){
     "home"->HomeScreen(vm,{screen="market"},{screen="photo"},{screen="receipt"},{screen="catalog"},{activeTrip=it.id;screen="trip"})
-    "market"->MarketScreen(vm,aisle,{aisle=it},{editId=it.id},{screen="catalog"},{screen="receipt"},{finish=true})
+    "market"->MarketScreen(vm,aisles,{aisles=it},marketQuery,{marketQuery=it},{editId=it.id},{screen="catalog"},{screen="receipt"},{finish=true})
     "catalog"->CatalogScreen(vm,{add=true},{editId=it.id})
     "history"->HistoryScreen(vm){activeTrip=it.id;screen="trip"}
-    "trip"->vm.history.firstOrNull{it.id==activeTrip}?.let{trip->TripDetail(trip){ids->vm.replay(trip,ids);aisle="";screen="market"}}
-    "photo"->PhotoScreen(vm,photo,onOpenCart={aisle="";screen="market"})
+    "trip"->vm.history.firstOrNull{it.id==activeTrip}?.let{trip->TripDetail(trip){ids->vm.replay(trip,ids);aisles=arrayListOf();marketQuery="";screen="market"}}
+    "photo"->PhotoScreen(vm,photo,onOpenCart={aisles=arrayListOf();marketQuery="";screen="market"})
     "receipt"->ReceiptScreen(vm,receipt,onDone={screen="market"})
     "backup"->Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){ShoppingPanel{Text("المظهر",style=MaterialTheme.typography.titleLarge);Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("light" to "نهاري","dark" to "ليلي","system" to "تلقائي").forEach{(m,l)->FilterChip(themeMode==m,{onTheme(m)},{Text(l)})}}};ShoppingPanel{Text("بياناتك محفوظة على جهازك",style=MaterialTheme.typography.titleLarge);Text("احفظ نسخة في ملفات الهاتف أو Google Drive بالنقر على حفظ، واسترجعها عند الحاجة.");Button(onClick={save.launch("mushtariyati-backup.json")},modifier=Modifier.fillMaxWidth()){Text("حفظ نسخة")};OutlinedButton(onClick={open.launch(arrayOf("application/json","application/octet-stream","text/*"))},modifier=Modifier.fillMaxWidth()){Text("استرجاع نسخة")}};if(message.isNotBlank())Text(message)}
    }
@@ -125,28 +129,86 @@ private fun dateLabel(t:Long)=SimpleDateFormat("dd MMM yyyy • HH:mm",Locale.fo
  Surface(onClick=click,modifier=modifier.heightIn(min=128.dp),shape=RoundedCornerShape(22.dp),color=if(accent)Color(0xFFFE932C)else MaterialTheme.colorScheme.surface,border=if(accent)null else BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)){
  Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Icon(icon,null,tint=if(accent)Color(0xFF3D2200)else MaterialTheme.colorScheme.primary,modifier=Modifier.size(34.dp));Text(title,fontWeight=FontWeight.Bold,color=if(accent)Color(0xFF3D2200)else MaterialTheme.colorScheme.onSurface);Text(sub,style=MaterialTheme.typography.labelMedium,color=if(accent)Color(0xFF3D2200)else MaterialTheme.colorScheme.onSurfaceVariant)}
  }}
-@Composable private fun MarketScreen(vm:ShoppingViewModel,aisle:String,choose:(String)->Unit,edit:(ShoppingItem)->Unit,catalog:()->Unit,receipt:()->Unit,finish:()->Unit){
+@Composable private fun MarketScreen(vm:ShoppingViewModel,aisles:List<String>,choose:(ArrayList<String>)->Unit,query:String,onQuery:(String)->Unit,edit:(ShoppingItem)->Unit,catalog:()->Unit,receipt:()->Unit,finish:()->Unit){
  var hide by rememberSaveable{mutableStateOf(false)}
- val cart=vm.items.filter{it.selected};val categories=(ShoppingCategories.options+cart.map{it.category}).distinct().filter{c->cart.any{it.category==c}}
- val visible=cart.filter{(aisle.isBlank()||it.category==aisle)&&(!hide||!it.purchased)}
+ var missingOnly by rememberSaveable{mutableStateOf(false)}
+ var priceId by rememberSaveable{mutableStateOf<String?>(null)}
+ val cart=vm.items.filter{it.selected}
+ val categories=(ShoppingCategories.options+cart.map{it.category}).distinct().filter{c->cart.any{it.category==c}}
+ val selected=aisles.filter{it in categories}.toSet()
+ val visible=marketItems(cart,selected,query,hide,missingOnly)
+ val queryActive=itemKey(query).isNotBlank()
  Column(Modifier.fillMaxSize()){
- LazyColumn(Modifier.weight(1f).padding(horizontal=16.dp),contentPadding=PaddingValues(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
- item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("الأقسام",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("اختر القسم اللي أنت فيه",style=MaterialTheme.typography.bodySmall)};TextButton(catalog){Icon(Icons.Default.Add,null);Text("أصناف")}}}
- if(cart.isEmpty())item{ShoppingPanel{Text("قائمتك فارغة");Button(catalog){Text("اختر الأصناف")}}}
- if(cart.isNotEmpty())item{FilterChip(aisle.isBlank(),{choose("")},{Text("كل الأقسام • ${cart.size}")});}
- items(categories.chunked(2)){pair->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){pair.forEach{c->val count=cart.count{it.category==c&&!it.purchased};Surface(onClick={choose(c)},modifier=Modifier.weight(1f),shape=RoundedCornerShape(16.dp),color=if(aisle==c)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,border=BorderStroke(1.dp,if(aisle==c)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)){Row(Modifier.padding(11.dp),verticalAlignment=Alignment.CenterVertically){Icon(aisleIcon(c),null,tint=if(aisle==c)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary,modifier=Modifier.size(23.dp));Column(Modifier.padding(start=7.dp)){Text(c,style=MaterialTheme.typography.labelLarge,color=if(aisle==c)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface);Text("باقي $count",style=MaterialTheme.typography.labelSmall,color=if(aisle==c)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)}}}};if(pair.size==1)Spacer(Modifier.weight(1f))}}
- item{Row(verticalAlignment=Alignment.CenterVertically){Text(if(aisle.isBlank())"كل المشتريات" else aisle,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("إخفاء المنجز",style=MaterialTheme.typography.labelMedium);Switch(hide,{hide=it})}}
- if(aisle.isBlank())visible.groupBy{it.category}.toSortedMap().forEach{(c,rows)->item{Text(c,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)};items(rows,key={it.id}){p->CartRow(p,vm,edit)}} else items(visible,key={it.id}){p->CartRow(p,vm,edit)}
+  Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=5.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+   Row(verticalAlignment=Alignment.CenterVertically){
+    OutlinedTextField(query,onQuery,modifier=Modifier.weight(1f),label={Text("ابحث في قائمة التسوق")},leadingIcon={Icon(Icons.Default.Search,null)},trailingIcon={if(query.isNotBlank())IconButton({onQuery("")}){Icon(Icons.Default.Close,"مسح البحث")}},singleLine=true)
+    IconButton(catalog){Icon(Icons.Default.AddCircle,"إضافة أصناف من الدليل")}
+   }
+   if(cart.isNotEmpty()){
+    LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp),contentPadding=PaddingValues(vertical=2.dp)){
+     item{FilterChip(selected.isEmpty(),{choose(arrayListOf())},{Text("كل الأقسام")})}
+     items(categories,key={it}){c->val isSelected=c in selected;FilterChip(isSelected,{choose(toggleAisle(selected.toList(),c))},{Text(c+" • "+cart.count{it.category==c&&!it.purchased})},leadingIcon=if(isSelected){{Icon(Icons.Default.Check,null,Modifier.size(18.dp))}}else null)}
+    }
+    if(queryActive)Text("البحث في كل الأقسام، بما فيها المشتريات المنجزة",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)
+    else Text(if(selected.isEmpty())"كل الأقسام • اختر أكثر من قسم معًا" else "${selected.size} أقسام محددة",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(horizontalArrangement=Arrangement.spacedBy(6.dp),verticalAlignment=Alignment.CenterVertically){
+     FilterChip(hide&&!queryActive,{hide=!hide},label={Text("المتبقي ${vm.remainingCount}")},enabled=!queryActive)
+     FilterChip(missingOnly,{missingOnly=!missingOnly},label={Text("بدون سعر فعلي ${cart.count{it.actualPrice==null}}")})
+    }
+   }
+  }
+  LazyColumn(Modifier.weight(1f).padding(horizontal=12.dp),contentPadding=PaddingValues(vertical=5.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+   if(cart.isEmpty())item{ShoppingPanel{Text("قائمتك فارغة");Button(catalog){Text("اختر الأصناف")}}}
+   else if(visible.isEmpty())item{ShoppingPanel{Text("لا توجد أصناف مطابقة");TextButton({onQuery("");choose(arrayListOf());hide=false;missingOnly=false}){Text("عرض كل المشتريات")}}}
+   visible.groupBy{it.category}.toList().sortedBy{(c,_)->categories.indexOf(c)}.forEach{(c,rows)->
+    item{Text(c,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)}
+    items(rows,key={it.id}){p->CartRow(p,vm,edit,{priceId=p.id})}
+   }
+  }
+  if(cart.isNotEmpty())Surface(shadowElevation=6.dp,color=MaterialTheme.colorScheme.surface){
+   Column(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+    Row{Text("المجموع حتى الآن",Modifier.weight(1f));Text(money(vm.purchasedTotal),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)}
+    val unconfirmed=cart.count{it.purchased&&it.actualPrice==null}
+    if(unconfirmed>0)Text("$unconfirmed مشتريات دون سعر فعلي",style=MaterialTheme.typography.labelSmall)
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(receipt,modifier=Modifier.weight(1f)){Text("الفاتورة")};Button(finish,enabled=vm.purchasedCount>0,modifier=Modifier.weight(1f)){Text("حفظ الجولة")}}
+   }
+  }
  }
- if(cart.isNotEmpty())Surface(shadowElevation=6.dp,color=MaterialTheme.colorScheme.surface){Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Row{Text("المجموع حتى الآن",Modifier.weight(1f));Text(money(vm.purchasedTotal),fontWeight=FontWeight.Bold,style=MaterialTheme.typography.titleLarge)};if(vm.missingPurchasedPrices>0)Text("${vm.missingPurchasedPrices} مشتريات بدون سعر",style=MaterialTheme.typography.labelMedium);Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(receipt,modifier=Modifier.weight(1f)){Text("الفاتورة")};Button(finish,enabled=vm.purchasedCount>0,modifier=Modifier.weight(1f)){Text("حفظ الجولة")}}}}
- }}
-@Composable private fun CartRow(p:ShoppingItem,vm:ShoppingViewModel,edit:(ShoppingItem)->Unit){ShoppingPanel{Row(verticalAlignment=Alignment.CenterVertically){Checkbox(p.purchased,{vm.togglePurchased(p.id)});Column(Modifier.weight(1f).clickable{edit(p)}){Text(p.name,fontWeight=FontWeight.SemiBold);Text(if(p.quantity.isBlank())"الكمية غير محددة" else p.quantity,style=MaterialTheme.typography.bodySmall);if(p.purchased)Text("تم الشراء",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)};Column(horizontalAlignment=Alignment.End){Text(money(p.actualPrice?:p.expectedPrice),fontWeight=FontWeight.SemiBold);TextButton(onClick={edit(p)}){Text("تعديل")}}}}}
+ vm.items.firstOrNull{it.id==priceId&&it.selected}?.let{p->QuickPriceDialog(p,{priceId=null}){amount,actual->vm.saveMarketPrice(p.id,amount,actual);priceId=null}}
+}
+@Composable private fun CartRow(p:ShoppingItem,vm:ShoppingViewModel,edit:(ShoppingItem)->Unit,setPrice:()->Unit){
+ Surface(shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.surface,border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant),modifier=Modifier.fillMaxWidth()){
+  Row(Modifier.padding(horizontal=6.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+   Checkbox(p.purchased,{vm.togglePurchased(p.id)})
+   Column(Modifier.weight(1f).clickable{edit(p)}){Text(p.name,fontWeight=FontWeight.SemiBold);if(p.quantity.isNotBlank())Text(p.quantity,style=MaterialTheme.typography.bodySmall);if(p.purchased)Text("تم الشراء",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary)}
+   Column(horizontalAlignment=Alignment.End){
+    OutlinedButton(onClick=setPrice,contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){Icon(Icons.Default.Calculate,null,Modifier.size(16.dp));Spacer(Modifier.width(4.dp));Text(if(p.actualPrice!=null)money(p.actualPrice) else if(p.expectedPrice!=null)money(p.expectedPrice) else "سعّر")}
+    if(p.actualPrice==null&&p.expectedPrice!=null)Text("متوقع",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+   }
+   IconButton({edit(p)},modifier=Modifier.size(36.dp)){Icon(Icons.Default.Edit,"تعديل الصنف")}
+  }
+ }
+}
+@Composable private fun QuickPriceDialog(p:ShoppingItem,dismiss:()->Unit,save:(Long,Boolean)->Unit){
+ var raw by remember(p.id){mutableStateOf(priceInput(p.actualPrice))}
+ val focus=remember{FocusRequester()}
+ AlertDialog(onDismissRequest=dismiss,title={Text(p.name)},text={
+  Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text(if(p.quantity.isBlank())"أدخل سعر الكمية التي أخذتها كاملة." else "السعر الإجمالي للكمية: "+p.quantity)
+   if(p.expectedPrice!=null)Text("المتوقع: "+money(p.expectedPrice),style=MaterialTheme.typography.labelMedium)
+   OutlinedTextField(raw,{raw=it},label={Text("السعر بالدينار")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),modifier=Modifier.fillMaxWidth().focusRequester(focus),singleLine=true,isError=raw.isNotBlank()&&parseFils(raw)==null)
+   LaunchedEffect(Unit){focus.requestFocus()}
+   TextButton({parseFils(raw)?.let{save(it,false)}},enabled=parseFils(raw)!=null){Text("حفظ كسعر متوقع فقط")}
+  }
+ },confirmButton={Button({parseFils(raw)?.let{save(it,true)}},enabled=parseFils(raw)!=null){Text(if(p.purchased)"حفظ السعر الفعلي" else "حفظ وتم الشراء")}},dismissButton={TextButton(dismiss){Text("إلغاء")}})
+}
 @Composable private fun CatalogScreen(vm:ShoppingViewModel,add:()->Unit,edit:(ShoppingItem)->Unit){
- var query by rememberSaveable{mutableStateOf("")};var category by rememberSaveable{mutableStateOf("")}
- val v=vm.items.filter{(query.isBlank()||itemKey(it.name).contains(itemKey(query)))&&(category.isBlank()||it.category==category)}
+ var query by rememberSaveable{mutableStateOf("")};var categories by rememberSaveable{mutableStateOf(arrayListOf<String>())}
+ val available=(ShoppingCategories.options+vm.items.map{it.category}).distinct().filter{c->vm.items.any{it.category==c}}
+ val v=marketItems(vm.items,categories.toSet(),query,false,false)
  LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),contentPadding=PaddingValues(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
  item{Row(verticalAlignment=Alignment.CenterVertically){OutlinedTextField(query,{query=it},modifier=Modifier.weight(1f),label={Text("ابحث عن صنف")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true);IconButton(add){Icon(Icons.Default.AddCircle,"إضافة صنف")}}}
- item{Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){CategoryChooser(category.ifBlank{"كل الأقسام"}){category=if(it=="كل الأقسام")"" else it}};TextButton({category=""}){Text("الكل")}}}
+ item{LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){item{FilterChip(categories.isEmpty(),{categories=arrayListOf()},{Text("كل الأقسام")})};items(available,key={it}){c->FilterChip(c in categories,{categories=toggleAisle(categories,c)},{Text(c)})}}}
  v.groupBy{it.category}.toList().sortedBy{ShoppingCategories.options.indexOf(it.first)}.forEach{(c,rows)->item{Text(c,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)};items(rows,key={it.id}){p->ShoppingPanel{Row(verticalAlignment=Alignment.CenterVertically){Checkbox(p.selected,{vm.toggleSelected(p.id)});Column(Modifier.weight(1f).clickable{edit(p)}){Text(p.name,fontWeight=FontWeight.SemiBold);Text(if(p.lastPrice!=null)"آخر سعر: "+money(p.lastPrice)+(if(p.lastQuantity.isNotBlank())" • "+p.lastQuantity else "")else "اضغط للتعديل",style=MaterialTheme.typography.bodySmall)};IconButton({edit(p)}){Icon(Icons.Default.Edit,"تعديل الصنف")}}}}}
  }}
 @Composable private fun ProductEditor(p:ShoppingItem?,dismiss:()->Unit,save:(String,String,String,Long?,Long?)->Unit,delete:(()->Unit)?){
