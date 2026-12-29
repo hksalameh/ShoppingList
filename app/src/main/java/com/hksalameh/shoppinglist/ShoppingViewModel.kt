@@ -38,10 +38,14 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
   if(amount !in 0L..1_000_000_000L)return
   update(id){i->if(!i.selected)i else if(actual)i.withActualPurchase(amount,now=System.currentTimeMillis()) else i.copy(expectedPrice=amount)}
  }
- fun addItem(name:String,category:String){if(loadError!=null||name.isBlank())return;val clean=name.trim();if(items.any{itemKey(it.name)==itemKey(clean)})return;items.add(ShoppingItem(UUID.randomUUID().toString(),clean,category.ifBlank{ShoppingCategories.forName(clean)},categoryManual=true));persist()}
- fun editItem(id:String,name:String,category:String){if(name.isBlank())return;update(id){it.copy(name=name.trim(),category=category.ifBlank{ShoppingCategories.OTHER},categoryManual=true)}}
- fun editCart(id:String,name:String,category:String,quantity:String,expected:Long?,actual:Long?){
-  if(name.isBlank())return;update(id){i->i.copy(name=name.trim(),category=category.ifBlank{ShoppingCategories.OTHER},categoryManual=true,quantity=quantity.trim(),expectedPrice=expected,actualPrice=actual,lastPrice=if(i.selected&&i.purchased&&actual!=null)actual else if(!i.selected)expected else i.lastPrice,lastQuantity=if(i.selected&&i.purchased&&actual!=null||!i.selected)quantity.trim() else i.lastQuantity)}
+ fun saveProduct(id:String?,name:String,category:String,quantity:String,expected:Long?,actual:Long?):Boolean {
+  if(loadError!=null)return false
+  val item=productEditorResult(items,id,UUID.randomUUID().toString(),name,category,quantity,expected,actual)?:return false
+  if(id==null)items.add(item) else {
+   val index=items.indexOfFirst{it.id==id};if(index<0)return false
+   items[index]=item
+  }
+  persist();return true
  }
  fun selectItem(id:String){if(items.firstOrNull{it.id==id}?.selected==false)toggleSelected(id)}
  fun deleteItem(id:String){if(loadError!=null)return;items.removeAll{it.id==id};persist()}

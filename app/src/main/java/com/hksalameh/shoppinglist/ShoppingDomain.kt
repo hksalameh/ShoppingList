@@ -19,6 +19,24 @@ data class ShoppingItem(
  val expectedPrice:Long?=null,val actualPrice:Long?=null,val lastPrice:Long?=null,val lastQuantity:String="",val lastPurchasedAt:Long=0,
  val categoryManual:Boolean=false
 )
+
+/** Create or edit one cart product without silently reusing a different catalogue ID. */
+internal fun productEditorResult(
+ items:List<ShoppingItem>,id:String?,newId:String,name:String,category:String,quantity:String,expected:Long?,actual:Long?
+):ShoppingItem? {
+ val clean=name.trim();val key=itemKey(clean)
+ if(key.isBlank())return null
+ val previous=id?.let{target->items.firstOrNull{it.id==target}}
+ if(id!=null&&previous==null)return null
+ // A legacy duplicate can still be edited or renamed, but no new normalized-name collision is allowed.
+ if(previous?.let{itemKey(it.name)}!=key&&items.any{it.id!=id&&itemKey(it.name)==key})return null
+ val section=category.ifBlank{ShoppingCategories.OTHER};val qty=quantity.trim()
+ if(previous==null)return ShoppingItem(newId,clean,section,selected=true,quantity=qty,expectedPrice=expected,actualPrice=actual,categoryManual=true)
+ return previous.copy(name=clean,category=section,categoryManual=true,quantity=qty,expectedPrice=expected,actualPrice=actual,
+   lastPrice=if(previous.selected&&previous.purchased&&actual!=null)actual else if(!previous.selected)expected else previous.lastPrice,
+   lastQuantity=if(previous.selected&&previous.purchased&&actual!=null||!previous.selected)qty else previous.lastQuantity)
+}
+
 data class TripItem(val productId:String,val name:String,val category:String,val quantity:String,val purchased:Boolean,val expectedPrice:Long?,val actualPrice:Long?)
 data class ShoppingTrip(val id:String,val timestamp:Long,val items:List<TripItem>,val receiptTotal:Long?=null){
  val paidKnown:Long get()=items.filter{it.purchased}.sumOf{it.actualPrice?:it.expectedPrice?:0}
